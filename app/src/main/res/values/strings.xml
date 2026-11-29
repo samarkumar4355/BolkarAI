@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">BolKar Voice Co-Pilot</string>
+    <string name="accessibility_service_description">BolKar reads on-screen text labels, input boxes, and buttons to fill forms, explain screens in Hindi/Hinglish, and assist with voice navigation across apps. It automatically pauses on UPI PIN screens for your privacy.</string>
+</resources>

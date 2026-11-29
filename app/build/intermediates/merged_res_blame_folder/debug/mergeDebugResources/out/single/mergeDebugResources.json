@@ -1,0 +1,78 @@
+[
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-mdpi_ic_launcher_foreground.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-mdpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xhdpi_ic_launcher_foreground.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xhdpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-mdpi_ic_launcher_round.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-mdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-hdpi_ic_launcher_foreground.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-hdpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-hdpi_ic_launcher.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-hdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-mdpi_ic_launcher.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-mdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxxhdpi_ic_launcher.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-anydpi-v26/ic_launcher_round.xml"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/drawable_bolkar_logo.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/drawable/bolkar_logo.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-hdpi_ic_launcher_round.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-hdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxhdpi_ic_launcher_round.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "/Users/samarkumar/.gradle/daemon/8.11.1/com.bolkar.copilot.app-debug-21:/xml_accessibility_service_config.xml.flat",
+        "source": "/Users/samarkumar/.gradle/daemon/8.11.1/com.bolkar.copilot.app-main-23:/xml/accessibility_service_config.xml"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xhdpi_ic_launcher.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxhdpi_ic_launcher.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxhdpi/ic_launcher.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxxhdpi_ic_launcher_round.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxxhdpi/ic_launcher_round.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxhdpi_ic_launcher_foreground.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxhdpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xxxhdpi_ic_launcher_foreground.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xxxhdpi/ic_launcher_foreground.png"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "com.bolkar.copilot.app-debug-21:/mipmap-xhdpi_ic_launcher_round.png.flat",
+        "source": "com.bolkar.copilot.app-main-23:/mipmap-xhdpi/ic_launcher_round.png"
+    }
+]

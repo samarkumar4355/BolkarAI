@@ -1,0 +1,265 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.bolkar.copilot"
+4    android:versionCode="1"
+5    android:versionName="1.0.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="35" />
+10
+11    <!-- Network for LLM API calls & Google Search -->
+12    <uses-permission android:name="android.permission.INTERNET" />
+12-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:5:5-67
+12-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:5:22-64
+13    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+13-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:6:5-79
+13-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:6:22-76
+14
+15    <!-- Voice Recording, Haptics & Floating Overlay -->
+16    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+16-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:9:5-71
+16-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:9:22-68
+17    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+17-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:10:5-78
+17-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:10:22-75
+18    <uses-permission android:name="android.permission.VIBRATE" />
+18-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:11:5-66
+18-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:11:22-63
+19    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+19-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:12:5-80
+19-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:12:22-77
+20
+21    <!-- Full Phone Voice Control: Contacts, Direct Calling, End/Answer Calls, SMS, Phone State -->
+22    <uses-permission android:name="android.permission.READ_CONTACTS" />
+22-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:15:5-72
+22-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:15:22-69
+23    <uses-permission android:name="android.permission.CALL_PHONE" />
+23-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:16:5-69
+23-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:16:22-66
+24    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+24-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:17:5-77
+24-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:17:22-74
+25    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+25-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:18:5-75
+25-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:18:22-72
+26    <uses-permission android:name="android.permission.SEND_SMS" />
+26-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:19:5-67
+26-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:19:22-64
+27    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+27-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:20:5-78
+27-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:20:22-75
+28
+29    <!-- Foreground Service for Always-Ready Floating Voice Co-Pilot -->
+30    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+30-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:23:5-77
+30-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:23:22-74
+31    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+31-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:24:5-88
+31-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:24:22-85
+32    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+32-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:25:5-89
+32-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:25:22-86
+33    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+33-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:26:5-77
+33-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:26:22-74
+34
+35    <!-- Query launcher apps, WhatsApp, STT/TTS services on Android 11+ -->
+36    <queries>
+36-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:29:5-44:15
+37        <intent>
+37-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:30:9-32:18
+38            <action android:name="android.speech.RecognitionService" />
+38-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:31:13-72
+38-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:31:21-69
+39        </intent>
+40        <intent>
+40-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:33:9-35:18
+41            <action android:name="android.intent.action.TTS_SERVICE" />
+41-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:34:13-72
+41-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:34:21-69
+42        </intent>
+43        <intent>
+43-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:36:9-39:18
+44            <action android:name="android.intent.action.MAIN" />
+44-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:37:13-65
+44-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:37:21-62
+45
+46            <category android:name="android.intent.category.LAUNCHER" />
+46-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:38:13-73
+46-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:38:23-70
+47        </intent>
+48
+49        <package android:name="com.whatsapp" />
+49-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:40:9-48
+49-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:40:18-45
+50        <package android:name="com.whatsapp.w4b" />
+50-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:41:9-52
+50-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:41:18-49
+51        <package android:name="com.google.android.youtube" />
+51-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:42:9-62
+51-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:42:18-59
+52        <package android:name="com.google.android.apps.maps" />
+52-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:43:9-64
+52-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:43:18-61
+53    </queries>
+54
+55    <permission
+55-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
+56        android:name="com.bolkar.copilot.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+56-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:23:9-81
+57        android:protectionLevel="signature" />
+57-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:24:9-44
+58
+59    <uses-permission android:name="com.bolkar.copilot.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+59-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:26:5-97
+59-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
+60
+61    <application
+61-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:46:5-94:19
+62        android:allowBackup="true"
+62-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:47:9-35
+63        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+63-->[androidx.core:core:1.15.0] /Users/samarkumar/.gradle/caches/8.11.1/transforms/04a50db01a75948e7d21abb901016fbb/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
+64        android:debuggable="true"
+65        android:extractNativeLibs="false"
+66        android:icon="@mipmap/ic_launcher"
+66-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:48:9-43
+67        android:label="@string/app_name"
+67-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:50:9-41
+68        android:roundIcon="@mipmap/ic_launcher_round"
+68-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:49:9-54
+69        android:supportsRtl="true"
+69-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:51:9-35
+70        android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+70-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:53:9-71
+71        android:usesCleartextTraffic="true" >
+71-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:52:9-44
+72        <activity
+72-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:55:9-63:20
+73            android:name="com.bolkar.copilot.ui.MainActivity"
+73-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:56:13-44
+74            android:exported="true"
+74-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:57:13-36
+75            android:windowSoftInputMode="adjustResize" >
+75-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:58:13-55
+76            <intent-filter>
+76-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:59:13-62:29
+77                <action android:name="android.intent.action.MAIN" />
+77-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:37:13-65
+77-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:37:21-62
+78
+79                <category android:name="android.intent.category.LAUNCHER" />
+79-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:38:13-73
+79-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:38:23-70
+80            </intent-filter>
+81        </activity>
+82        <activity
+82-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:65:9-68:58
+83            android:name="com.bolkar.copilot.ui.DemoSandboxActivity"
+83-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:66:13-51
+84            android:exported="false"
+84-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:67:13-37
+85            android:windowSoftInputMode="adjustResize" />
+85-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:68:13-55
+86
+87        <service
+87-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:70:9-78:19
+88            android:name="com.bolkar.copilot.service.FloatingOrbService"
+88-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:71:13-55
+89            android:enabled="true"
+89-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:72:13-35
+90            android:exported="false"
+90-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:73:13-37
+91            android:foregroundServiceType="microphone|specialUse" >
+91-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:74:13-66
+92            <property
+92-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:75:13-77:72
+93                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+93-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:76:17-76
+94                android:value="floating_voice_accessibility_overlay" />
+94-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:77:17-69
+95        </service>
+96        <service
+96-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:80:9-92:19
+97            android:name="com.bolkar.copilot.service.BolKarAccessibilityService"
+97-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:81:13-63
+98            android:enabled="true"
+98-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:82:13-35
+99            android:exported="false"
+99-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:83:13-37
+100            android:label="@string/app_name"
+100-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:84:13-45
+101            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" >
+101-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:85:13-79
+102            <intent-filter>
+102-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:86:13-88:29
+103                <action android:name="android.accessibilityservice.AccessibilityService" />
+103-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:87:17-92
+103-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:87:25-89
+104            </intent-filter>
+105
+106            <meta-data
+106-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:89:13-91:72
+107                android:name="android.accessibilityservice"
+107-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:90:17-60
+108                android:resource="@xml/accessibility_service_config" />
+108-->/Users/samarkumar/Desktop/BolKar-Android/app/src/main/AndroidManifest.xml:91:17-69
+109        </service>
+110
+111        <provider
+111-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:24:9-32:20
+112            android:name="androidx.startup.InitializationProvider"
+112-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:25:13-67
+113            android:authorities="com.bolkar.copilot.androidx-startup"
+113-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:26:13-68
+114            android:exported="false" >
+114-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:27:13-37
+115            <meta-data
+115-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:29:13-31:52
+116                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+116-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:30:17-85
+117                android:value="androidx.startup" />
+117-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:31:17-49
+118        </provider>
+119
+120        <receiver
+120-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:34:9-52:20
+121            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+121-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:35:13-76
+122            android:directBootAware="false"
+122-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:36:13-44
+123            android:enabled="true"
+123-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:37:13-35
+124            android:exported="true"
+124-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:38:13-36
+125            android:permission="android.permission.DUMP" >
+125-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:39:13-57
+126            <intent-filter>
+126-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:40:13-42:29
+127                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+127-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:17-91
+127-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:41:25-88
+128            </intent-filter>
+129            <intent-filter>
+129-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:43:13-45:29
+130                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+130-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:17-85
+130-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:44:25-82
+131            </intent-filter>
+132            <intent-filter>
+132-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:46:13-48:29
+133                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+133-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:17-88
+133-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:47:25-85
+134            </intent-filter>
+135            <intent-filter>
+135-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:49:13-51:29
+136                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+136-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:17-95
+136-->[androidx.profileinstaller:profileinstaller:1.3.1] /Users/samarkumar/.gradle/caches/8.11.1/transforms/fab1b08425cc0fa9866b016974a370de/transformed/profileinstaller-1.3.1/AndroidManifest.xml:50:25-92
+137            </intent-filter>
+138        </receiver>
+139    </application>
+140
+141</manifest>

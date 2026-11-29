@@ -1,0 +1,1086 @@
+package com.bolkar.copilot.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.bolkar.copilot.ai.AiReasoningEngine
+import com.bolkar.copilot.data.AppPreferences
+import com.bolkar.copilot.device.ContactMatch
+import com.bolkar.copilot.device.DeviceActionController
+import com.bolkar.copilot.model.ActionType
+import com.bolkar.copilot.model.AgentAction
+import com.bolkar.copilot.model.ScreenSnapshot
+import com.bolkar.copilot.ui.MainActivity
+import com.bolkar.copilot.voice.VoiceDialogueManager
+import com.bolkar.copilot.voice.WakeWordHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.abs
+
+class FloatingOrbService : Service(),
+    VoiceDialogueManager.Listener,
+    BolKarAccessibilityService.ScreenStateListener {
+
+    companion object {
+        private const val TAG = "BolKarVoice"
+        private const val CHANNEL_ID = "bolkar_floating_orb_channel"
+        private const val NOTIFICATION_ID = 1001
+        const val ACTION_START_VOICE_LOOP = "com.bolkar.copilot.ACTION_START_VOICE_LOOP"
+        const val ACTION_REFRESH_WAKE_NAME = "com.bolkar.copilot.ACTION_REFRESH_WAKE_NAME"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+    }
+
+    private data class PendingContactChoice(
+        val actionType: ActionType,
+        val messageText: String,
+        val candidates: List<ContactMatch>
+    )
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var layoutParams: WindowManager.LayoutParams
+    private lateinit var prefs: AppPreferences
+    private lateinit var aiEngine: AiReasoningEngine
+    private lateinit var voiceManager: VoiceDialogueManager
+    private lateinit var deviceController: DeviceActionController
+    private lateinit var telephonyManager: TelephonyManager
+
+    private var rootContainer: LinearLayout? = null
+    private lateinit var orbPillLayout: LinearLayout
+    private lateinit var btnInCallCut: TextView
+    private lateinit var orbIconText: TextView
+    private lateinit var orbStatusText: TextView
+    private lateinit var minimalStatusBubble: LinearLayout
+    private lateinit var tvLiveStatus: TextView
+    private lateinit var tvHeardText: TextView
+    private lateinit var tvConfirmationText: TextView
+
+    private var isInActiveCommandMode = false
+    private var isPinSafePaused = false
+    private var isPhoneCallActive = false
+    private var isInCallMicLocked = false
+    private var partialWakeFlashed = false
+    private var pendingConfirmationAction: AgentAction? = null
+    private var pendingContactChoice: PendingContactChoice? = null
+    private var latestAutoSnapshot: ScreenSnapshot? = null
+
+    private var telephonyCallback: Any? = null
+    @Suppress("DEPRECATION")
+    private var legacyPhoneStateListener: PhoneStateListener? = null
+
+    private val collapseToStandbyRunnable = Runnable {
+        if (!isInActiveCommandMode && !isPinSafePaused) {
+            minimalStatusBubble.visibility = View.GONE
+            applyStandbyPillVisual()
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        prefs = AppPreferences(this)
+        aiEngine = AiReasoningEngine(prefs)
+        voiceManager = VoiceDialogueManager(this, this)
+        deviceController = DeviceActionController(this)
+        telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        BolKarAccessibilityService.screenStateListener = this
+
+        startForegroundNotification()
+        registerTelephonyCallListener()
+
+        if (Settings.canDrawOverlays(this)) {
+            createFloatingOverlayWindow()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (rootContainer == null && Settings.canDrawOverlays(this)) {
+            createFloatingOverlayWindow()
+        }
+        when (intent?.action) {
+            ACTION_REFRESH_WAKE_NAME -> {
+                if (!isInActiveCommandMode && !isPinSafePaused) {
+                    applyStandbyPillVisual()
+                }
+            }
+            ACTION_START_VOICE_LOOP -> {
+                // Start in continuous wake-word standby AND immediately open one active listen turn
+                voiceManager.startContinuousHotwordStandby()
+                triggerActiveListeningSession()
+            }
+            else -> {
+                // Default: Always-on Siri-style wake-word standby (zero taps needed!)
+                applyStandbyPillVisual()
+                voiceManager.startContinuousHotwordStandby()
+            }
+        }
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep always-on wake word alive even when user swipes the app away from Recents
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        isRunning = false
+        isInActiveCommandMode = false
+        mainHandler.removeCallbacks(collapseToStandbyRunnable)
+        unregisterTelephonyCallListener()
+        if (BolKarAccessibilityService.screenStateListener === this) {
+            BolKarAccessibilityService.screenStateListener = null
+        }
+        voiceManager.destroy()
+        serviceScope.cancel()
+        rootContainer?.let {
+            try {
+                windowManager.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        rootContainer = null
+        super.onDestroy()
+    }
+
+    private fun wakePromptLabel(): String {
+        val name = prefs.assistantName
+        return "Hey $name"
+    }
+
+    private fun applyStandbyPillVisual() {
+        val prompt = wakePromptLabel()
+        when {
+            isPinSafePaused -> updateOrbVisualState("🔒", "PIN Safe", "#334155", "#64748B")
+            isPhoneCallActive && isInCallMicLocked -> updateOrbVisualState("📞", "In Call • Tap / Speaker", "#1E293B", "#38BDF8")
+            isPhoneCallActive -> updateOrbVisualState("📞", "In Call • $prompt", "#1E1B4B", "#38BDF8")
+            else -> updateOrbVisualState("✨", prompt, "#1E1B4B", "#818CF8")
+        }
+    }
+
+    private fun registerTelephonyCallListener() {
+        try {
+            if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                @Suppress("DEPRECATION")
+                val initialState = telephonyManager.callState
+                handleCallState(initialState)
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                        override fun onCallStateChanged(state: Int) {
+                            handleCallState(state)
+                        }
+                    }
+                    telephonyManager.registerTelephonyCallback(mainExecutor, cb)
+                    telephonyCallback = cb
+                } else {
+                    @Suppress("DEPRECATION")
+                    val listener = object : PhoneStateListener() {
+                        @Deprecated("Deprecated in Java")
+                        override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                            handleCallState(state)
+                        }
+                    }
+                    @Suppress("DEPRECATION")
+                    telephonyManager.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+                    legacyPhoneStateListener = listener
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterTelephonyCallListener() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (telephonyCallback as? TelephonyCallback)?.let {
+                    telephonyManager.unregisterTelephonyCallback(it)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                legacyPhoneStateListener?.let {
+                    telephonyManager.listen(it, PhoneStateListener.LISTEN_NONE)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleCallState(state: Int) {
+        mainHandler.post {
+            when (state) {
+                TelephonyManager.CALL_STATE_RINGING -> {
+                    // During ringing (before AUDIO_MODE_IN_CALL), Android still allows voice commands!
+                    isPhoneCallActive = true
+                    voiceManager.setInCallMode(false)
+                    if (::btnInCallCut.isInitialized) {
+                        btnInCallCut.visibility = View.VISIBLE
+                    }
+                    if (!isInActiveCommandMode && !isPinSafePaused) {
+                        applyStandbyPillVisual()
+                    }
+                }
+                TelephonyManager.CALL_STATE_OFFHOOK -> {
+                    isPhoneCallActive = true
+                    voiceManager.setInCallMode(true)
+                    if (::btnInCallCut.isInitialized) {
+                        btnInCallCut.visibility = View.VISIBLE
+                    }
+                    if (!isInActiveCommandMode && !isPinSafePaused) {
+                        applyStandbyPillVisual()
+                    }
+                }
+                TelephonyManager.CALL_STATE_IDLE -> {
+                    isPhoneCallActive = false
+                    isInCallMicLocked = false
+                    voiceManager.setInCallMode(false)
+                    if (::btnInCallCut.isInitialized) {
+                        btnInCallCut.visibility = View.GONE
+                    }
+                    if (!isInActiveCommandMode && !isPinSafePaused) {
+                        applyStandbyPillVisual()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startForegroundNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "BolKar Voice Co-Pilot",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            nm.createNotificationChannel(channel)
+        }
+
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val notification = builder
+            .setContentTitle("BolKar • Always Listening")
+            .setContentText("Say \"${wakePromptLabel()}\" or \"Hey BolKar\" anytime — zero clicks needed.")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .build()
+
+        startForeground(NOTIFICATION_ID, notification)
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+
+    private fun roundedBg(
+        fillColor: Int,
+        radiusDp: Int,
+        strokeColor: Int = 0,
+        strokeWidthDp: Int = 0
+    ): GradientDrawable {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radiusDp).toFloat()
+            setColor(fillColor)
+            if (strokeWidthDp > 0) {
+                setStroke(dp(strokeWidthDp), strokeColor)
+            }
+        }
+    }
+
+    private fun createFloatingOverlayWindow() {
+        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        layoutParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(16)
+            y = dp(96)
+        }
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            contentDescription = "BOLKAR_FLOATING_OVERLAY_ROOT"
+        }
+
+        orbPillLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = roundedBg(Color.parseColor("#1E1B4B"), 28, Color.parseColor("#818CF8"), 2)
+            setPadding(dp(14), dp(10), dp(16), dp(10))
+            elevation = dp(8).toFloat()
+        }
+
+        orbIconText = TextView(this).apply {
+            text = "✨"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        }
+
+        orbStatusText = TextView(this).apply {
+            text = wakePromptLabel()
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8), 0, 0, 0)
+        }
+
+        orbPillLayout.addView(orbIconText)
+        orbPillLayout.addView(orbStatusText)
+
+        btnInCallCut = TextView(this).apply {
+            text = "✂️ Cut Call"
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedBg(Color.parseColor("#DC2626"), 24, Color.parseColor("#FCA5A5"), 2)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            elevation = dp(8).toFloat()
+            visibility = if (isPhoneCallActive) View.VISIBLE else View.GONE
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.leftMargin = dp(8)
+            layoutParams = lp
+            setOnClickListener {
+                voiceManager.playActivationFeedback(playTone = false)
+                val ok = deviceController.endPhoneCall()
+                if (ok) {
+                    visibility = View.GONE
+                }
+            }
+        }
+
+        val pillRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        pillRow.addView(orbPillLayout)
+        pillRow.addView(btnInCallCut)
+
+        minimalStatusBubble = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg(Color.parseColor("#E60F172A"), 14, Color.parseColor("#334155"), 1)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+            val lp = LinearLayout.LayoutParams(dp(295), LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = dp(6)
+            layoutParams = lp
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        tvLiveStatus = TextView(this).apply {
+            text = "Listening..."
+            setTextColor(Color.parseColor("#38BDF8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val btnStopClose = TextView(this).apply {
+            text = "✕"
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(10), dp(2), dp(2), dp(2))
+            setOnClickListener { revertToHotwordStandby() }
+        }
+
+        topRow.addView(tvLiveStatus)
+        topRow.addView(btnStopClose)
+
+        tvHeardText = TextView(this).apply {
+            text = "Speak any command..."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(4), 0, dp(2))
+        }
+
+        tvConfirmationText = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#A7F3D0"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(4), 0, 0)
+            visibility = View.GONE
+        }
+
+        minimalStatusBubble.addView(topRow)
+        minimalStatusBubble.addView(tvHeardText)
+        minimalStatusBubble.addView(tvConfirmationText)
+
+        container.addView(pillRow)
+        container.addView(minimalStatusBubble)
+
+        setupDragAndTapTouchListener()
+
+        windowManager.addView(container, layoutParams)
+        rootContainer = container
+    }
+
+    private fun setupDragAndTapTouchListener() {
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var isDragging = false
+
+        orbPillLayout.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = layoutParams.x
+                    initialY = layoutParams.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    isDragging = false
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
+                        isDragging = true
+                        layoutParams.x = initialX + dx
+                        layoutParams.y = initialY + dy
+                        rootContainer?.let { windowManager.updateViewLayout(it, layoutParams) }
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_UP -> {
+                    if (!isDragging) {
+                        onOrbTapped()
+                    }
+                    true
+                }
+
+                else -> false
+            }
+        }
+    }
+
+    private fun onOrbTapped() {
+        if (isPinSafePaused) return
+        if (isInActiveCommandMode) {
+            revertToHotwordStandby()
+        } else {
+            voiceManager.playActivationFeedback(playTone = true)
+            triggerActiveListeningSession()
+        }
+    }
+
+    private fun triggerActiveListeningSession(initialCommand: String = "") {
+        if (isPinSafePaused) return
+        mainHandler.removeCallbacks(collapseToStandbyRunnable)
+        isInActiveCommandMode = true
+        partialWakeFlashed = false
+
+        val snapshot = BolKarAccessibilityService.captureCurrentScreen()
+        latestAutoSnapshot = snapshot
+        val fieldCount = snapshot.nodes.count { it.isEditable }
+
+        minimalStatusBubble.visibility = View.VISIBLE
+        tvLiveStatus.text = if (fieldCount > 0) "Auto-read $fieldCount fields • Listening" else "Yes? Listening..."
+        tvConfirmationText.visibility = View.GONE
+
+        if (initialCommand.isNotBlank()) {
+            voiceManager.pauseStandbyForCommandExecution()
+            tvHeardText.text = "\"$initialCommand\""
+            processSpokenUtterance(initialCommand)
+        } else {
+            tvHeardText.text = "Speak any command or details..."
+            updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
+            voiceManager.startListening(VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND)
+        }
+    }
+
+    private fun revertToHotwordStandby() {
+        mainHandler.removeCallbacks(collapseToStandbyRunnable)
+        isInActiveCommandMode = false
+        partialWakeFlashed = false
+        pendingConfirmationAction = null
+        pendingContactChoice = null
+        voiceManager.cancelListening()
+        voiceManager.stopSpeaking()
+        minimalStatusBubble.visibility = View.GONE
+        applyStandbyPillVisual()
+        voiceManager.resumeStandbyAfterCommand(250L)
+    }
+
+    private fun updateOrbVisualState(
+        icon: String,
+        label: String,
+        bgColorHex: String,
+        strokeColorHex: String = "#818CF8"
+    ) {
+        mainHandler.post {
+            if (!::orbIconText.isInitialized) return@post
+            orbIconText.text = icon
+            orbStatusText.text = label
+            orbPillLayout.background = roundedBg(
+                Color.parseColor(bgColorHex),
+                28,
+                Color.parseColor(strokeColorHex),
+                2
+            )
+        }
+    }
+
+    private fun showAndSpeak(status: String, message: String, expectFollowUp: Boolean) {
+        mainHandler.removeCallbacks(collapseToStandbyRunnable)
+        minimalStatusBubble.visibility = View.VISIBLE
+        tvLiveStatus.text = status
+        tvConfirmationText.visibility = View.VISIBLE
+        tvConfirmationText.text = message
+        if (!expectFollowUp) {
+            // Once TTS finishes, onSpeakingFinished will cleanly collapse bubble & resume standby
+            isInActiveCommandMode = false
+        }
+        voiceManager.speak(message, expectFollowUp = expectFollowUp)
+    }
+
+    private fun processSpokenUtterance(utterance: String) {
+        val trimmed = utterance.trim()
+        if (trimmed.isBlank()) {
+            revertToHotwordStandby()
+            return
+        }
+
+        // Strip accidental repeated wake word if user said "Hey Nova" again inside active mode
+        val stripped = WakeWordHelper.matchSingle(trimmed, prefs.assistantName)
+        val effectiveCommand = if (stripped.matched && stripped.command.isNotBlank()) {
+            stripped.command
+        } else {
+            trimmed
+        }
+
+        tvHeardText.text = "\"$effectiveCommand\""
+        val lower = effectiveCommand.lowercase(Locale.ROOT)
+
+        // 1. Voice Stop / Cancel
+        if (lower == "stop" || lower == "cancel" || lower == "close" || lower == "exit" || lower == "no" || lower == "never mind") {
+            pendingConfirmationAction = null
+            pendingContactChoice = null
+            showAndSpeak("Cancelled", "Okay.", expectFollowUp = false)
+            return
+        }
+
+        // 2. Pending Contact Disambiguation
+        val contactChoice = pendingContactChoice
+        if (contactChoice != null) {
+            pendingContactChoice = null
+            val chosen = resolveContactDisambiguation(effectiveCommand, contactChoice.candidates)
+            if (chosen != null) {
+                executeResolvedContactAction(contactChoice.actionType, chosen, contactChoice.messageText)
+            } else {
+                showAndSpeak("Contact not matched", "I didn't match that contact. Please say the full name.", expectFollowUp = true)
+            }
+            return
+        }
+
+        // 3. Voice Confirmation ("Yes", "Confirm", "Submit", "OK")
+        if (pendingConfirmationAction != null &&
+            (lower == "yes" || lower == "confirm" || lower == "submit" || lower == "ok" ||
+                lower == "okay" || lower == "proceed" || lower == "go ahead" ||
+                lower == "yes submit" || lower == "yes confirm" || lower == "done")
+        ) {
+            val action = pendingConfirmationAction!!
+            pendingConfirmationAction = null
+            BolKarAccessibilityService.executeAgentActions(listOf(action))
+            showAndSpeak("Confirmed", "Confirmed. Tapped ${action.targetLabel}.", expectFollowUp = false)
+            return
+        }
+
+        // 4. Auto-read screen & analyze command
+        voiceManager.pauseStandbyForCommandExecution()
+        updateOrbVisualState("🧠", "Working...", "#B45309", "#FCD34D")
+        tvLiveStatus.text = "Understanding..."
+
+        val snapshot = BolKarAccessibilityService.captureCurrentScreen()
+        latestAutoSnapshot = snapshot
+
+        serviceScope.launch {
+            val decision = aiEngine.analyzeAndDecide(effectiveCommand, snapshot)
+
+            val primaryOsAction = decision.actions.firstOrNull { isOsLevelAction(it.type) }
+            if (primaryOsAction != null) {
+                executeOsAction(primaryOsAction, decision.spokenResponse)
+                return@launch
+            }
+
+            if (decision.actions.isNotEmpty()) {
+                BolKarAccessibilityService.executeAgentActions(decision.actions)
+            }
+
+            pendingConfirmationAction = if (decision.requiresSafetyConfirmation) {
+                decision.pendingConfirmationAction
+            } else {
+                null
+            }
+
+            val status = if (decision.actions.isNotEmpty()) {
+                "Filled ${decision.actions.size} field(s) • Confirming"
+            } else {
+                "Speaking..."
+            }
+            showAndSpeak(status, decision.spokenResponse, expectFollowUp = decision.expectFollowUp)
+        }
+    }
+
+    private fun isOsLevelAction(type: ActionType): Boolean {
+        return type !in setOf(
+            ActionType.FILL_TEXT,
+            ActionType.CLICK_NODE,
+            ActionType.SCROLL_DOWN,
+            ActionType.SCROLL_UP
+        )
+    }
+
+    private fun executeOsAction(action: AgentAction, fallbackSpoken: String) {
+        when (action.type) {
+            ActionType.END_CALL -> {
+                val ok = deviceController.endPhoneCall()
+                val msg = if (ok) "Call ended." else "Could not end call. Please grant Answer Phone Calls permission."
+                showAndSpeak("Call Ended", msg, expectFollowUp = false)
+            }
+
+            ActionType.ANSWER_CALL -> {
+                val ok = deviceController.answerPhoneCall()
+                val msg = if (ok) "Call answered." else "No incoming call to answer."
+                showAndSpeak("Call Answered", msg, expectFollowUp = false)
+            }
+
+            ActionType.TOGGLE_SPEAKER -> {
+                val on = action.textToFill.equals("on", ignoreCase = true)
+                deviceController.setSpeakerphone(on)
+                val msg = if (on) "Speaker turned on." else "Speaker turned off."
+                showAndSpeak("Speaker", msg, expectFollowUp = false)
+            }
+
+            ActionType.TOGGLE_MUTE -> {
+                val mute = action.textToFill.equals("on", ignoreCase = true)
+                deviceController.setMicrophoneMute(mute)
+                val msg = if (mute) "Call muted." else "Call unmuted."
+                showAndSpeak("Microphone", msg, expectFollowUp = false)
+            }
+
+            ActionType.CALL_CONTACT,
+            ActionType.WHATSAPP_SEND,
+            ActionType.SMS_SEND -> handleContactBasedAction(action)
+
+            ActionType.GOOGLE_SEARCH_AND_READ -> handleGoogleSearchAndRead(action.textToFill)
+
+            ActionType.READ_SCREEN_ALOUD -> handleReadScreenAloud(action.textToFill)
+
+            ActionType.OPEN_APP -> {
+                val opened = deviceController.openAppByName(action.targetLabel)
+                if (opened != null) {
+                    showAndSpeak("Opened $opened", "Opened $opened.", expectFollowUp = false)
+                } else {
+                    showAndSpeak("App not found", "I couldn't find an app named ${action.targetLabel}.", expectFollowUp = true)
+                }
+            }
+
+            ActionType.YOUTUBE_PLAY -> {
+                deviceController.openYouTubeSearch(action.textToFill)
+                showAndSpeak("YouTube", "Searching YouTube for ${action.textToFill}.", expectFollowUp = false)
+            }
+
+            ActionType.MAPS_NAVIGATE -> {
+                deviceController.openMapsNavigation(action.textToFill)
+                showAndSpeak("Maps", "Opening Maps for ${action.textToFill}.", expectFollowUp = false)
+            }
+
+            ActionType.SET_ALARM -> {
+                val parts = action.textToFill.split(":")
+                val hr = parts.getOrNull(0)?.toIntOrNull() ?: 7
+                val min = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                val ok = deviceController.setAlarm(hr, min, action.targetLabel)
+                val msg = if (ok) "Alarm set for ${action.textToFill}." else "Could not open Clock to set alarm."
+                showAndSpeak("Alarm", msg, expectFollowUp = false)
+            }
+
+            ActionType.SET_TIMER -> {
+                val secs = action.textToFill.toIntOrNull() ?: 60
+                val ok = deviceController.setTimer(secs, action.targetLabel)
+                val msg = if (ok) fallbackSpoken.ifBlank { "Timer started." } else "Could not start timer."
+                showAndSpeak("Timer", msg, expectFollowUp = false)
+            }
+
+            ActionType.FLASHLIGHT -> {
+                val on = action.textToFill.equals("on", ignoreCase = true)
+                val ok = deviceController.setFlashlight(on)
+                val msg = if (ok) {
+                    if (on) "Flashlight turned on." else "Flashlight turned off."
+                } else {
+                    "Flashlight is not available."
+                }
+                showAndSpeak("Flashlight", msg, expectFollowUp = false)
+            }
+
+            ActionType.VOLUME_CONTROL -> {
+                val msg = deviceController.adjustVolume(action.textToFill)
+                showAndSpeak("Volume", msg, expectFollowUp = false)
+            }
+
+            ActionType.DEVICE_INFO -> {
+                val summary = deviceController.getDeviceInfoSummary(action.textToFill)
+                showAndSpeak("Phone Info", summary, expectFollowUp = false)
+            }
+
+            ActionType.NAV_BACK,
+            ActionType.NAV_HOME,
+            ActionType.NAV_RECENTS,
+            ActionType.OPEN_NOTIFICATIONS,
+            ActionType.TAKE_SCREENSHOT -> {
+                val ok = BolKarAccessibilityService.performGlobalNav(action.type)
+                val msg = if (ok) fallbackSpoken.ifBlank { "Done." } else "Enable Accessibility Auto-Reader for system navigation."
+                showAndSpeak("Navigation", msg, expectFollowUp = false)
+            }
+
+            else -> {
+                showAndSpeak("Done", fallbackSpoken.ifBlank { "Done." }, expectFollowUp = false)
+            }
+        }
+    }
+
+    private fun handleContactBasedAction(action: AgentAction) {
+        val target = action.targetLabel.trim()
+        val hasDigits = target.replace(Regex("[^0-9]"), "").length >= 7 && target.none { it.isLetter() }
+        if (!hasDigits && !deviceController.hasPermission(Manifest.permission.READ_CONTACTS)) {
+            showAndSpeak(
+                "Permission needed",
+                "Please grant Contacts permission in BolKar so I can find $target.",
+                expectFollowUp = false
+            )
+            return
+        }
+
+        val matches = deviceController.findContacts(target)
+        when {
+            matches.isEmpty() -> {
+                showAndSpeak(
+                    "Not found",
+                    "I couldn't find $target in your contacts. Please say another name or phone number.",
+                    expectFollowUp = true
+                )
+            }
+            matches.size == 1 -> {
+                executeResolvedContactAction(action.type, matches.first(), action.textToFill)
+            }
+            else -> {
+                val top = matches.take(3)
+                pendingContactChoice = PendingContactChoice(
+                    actionType = action.type,
+                    messageText = action.textToFill,
+                    candidates = top
+                )
+                val names = top.joinToString(", ") { it.displayName }
+                showAndSpeak(
+                    "Choose contact",
+                    "I found $names. Which one?",
+                    expectFollowUp = true
+                )
+            }
+        }
+    }
+
+    private fun resolveContactDisambiguation(spoken: String, candidates: List<ContactMatch>): ContactMatch? {
+        val lower = spoken.lowercase(Locale.ROOT)
+        if (lower.contains("first") || lower == "1" || lower == "one") return candidates.getOrNull(0)
+        if (lower.contains("second") || lower == "2" || lower == "two") return candidates.getOrNull(1)
+        if (lower.contains("third") || lower == "3" || lower == "three") return candidates.getOrNull(2)
+        return candidates.find { it.displayName.lowercase(Locale.ROOT).contains(lower) }
+            ?: candidates.find { c -> lower.split(" ").any { word -> word.length > 2 && c.displayName.lowercase(Locale.ROOT).contains(word) } }
+    }
+
+    private fun executeResolvedContactAction(type: ActionType, contact: ContactMatch, messageText: String) {
+        when (type) {
+            ActionType.CALL_CONTACT -> {
+                val ok = deviceController.placePhoneCall(contact.phoneNumber)
+                val msg = if (ok) "Calling ${contact.displayName}." else "Could not start call to ${contact.displayName}."
+                showAndSpeak("Calling ${contact.displayName}", msg, expectFollowUp = false)
+            }
+
+            ActionType.WHATSAPP_SEND -> {
+                val opened = deviceController.openWhatsAppWithMessage(contact.phoneNumber, messageText)
+                if (!opened) {
+                    showAndSpeak("WhatsApp Error", "Could not open WhatsApp.", expectFollowUp = false)
+                    return
+                }
+                tvLiveStatus.text = "Sending WhatsApp..."
+                tvConfirmationText.visibility = View.VISIBLE
+                tvConfirmationText.text = "Sending \"$messageText\" to ${contact.displayName}..."
+                updateOrbVisualState("💬", "Sending...", "#15803D", "#86EFAC")
+
+                serviceScope.launch {
+                    var sent = false
+                    for (attempt in 1..12) {
+                        delay(450L)
+                        if (BolKarAccessibilityService.tryClickWhatsAppSendButton()) {
+                            sent = true
+                            break
+                        }
+                    }
+                    val finalMsg = if (sent) {
+                        "Sent \"$messageText\" to ${contact.displayName} on WhatsApp."
+                    } else {
+                        "Opened WhatsApp for ${contact.displayName} with \"$messageText\" ready."
+                    }
+                    showAndSpeak(if (sent) "WhatsApp Sent" else "WhatsApp Ready", finalMsg, expectFollowUp = false)
+                }
+            }
+
+            ActionType.SMS_SEND -> {
+                val (ok, detail) = deviceController.sendSms(contact.phoneNumber, messageText)
+                val msg = if (ok) "Sent SMS to ${contact.displayName}: \"$messageText\"." else detail
+                showAndSpeak(if (ok) "SMS Sent" else "SMS Error", msg, expectFollowUp = false)
+            }
+
+            else -> {}
+        }
+    }
+
+    private fun handleGoogleSearchAndRead(query: String) {
+        deviceController.openGoogleSearch(query)
+        updateOrbVisualState("🔍", "Searching...", "#0284C7", "#7DD3FC")
+        tvLiveStatus.text = "Searching Google..."
+        tvConfirmationText.visibility = View.VISIBLE
+        tvConfirmationText.text = "Opening Google for \"$query\" and reading the answer..."
+
+        serviceScope.launch {
+            delay(3200L)
+            val scrapedText = BolKarAccessibilityService.extractReadableScreenText(2600)
+            val spokenAnswer = aiEngine.summarizeGoogleSearchFromScreen(query, scrapedText)
+            showAndSpeak("Google Answer", spokenAnswer, expectFollowUp = false)
+        }
+    }
+
+    private fun handleReadScreenAloud(userRequest: String) {
+        updateOrbVisualState("📖", "Reading...", "#0284C7", "#7DD3FC")
+        tvLiveStatus.text = "Reading screen..."
+        serviceScope.launch {
+            val scraped = BolKarAccessibilityService.extractReadableScreenText(2600)
+            val summary = aiEngine.summarizeScreenForReadingAloud(scraped, userRequest)
+            showAndSpeak("Reading Screen", summary, expectFollowUp = false)
+        }
+    }
+
+    // --- VoiceDialogueManager.Listener ---
+
+    override fun onListeningStarted(mode: VoiceDialogueManager.ListeningMode) {
+        if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
+            updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
+            val fieldCount = latestAutoSnapshot?.nodes?.count { it.isEditable } ?: 0
+            tvLiveStatus.text = if (fieldCount > 0) "Listening • $fieldCount fields ready" else "Listening..."
+        } else if (!partialWakeFlashed && !isInActiveCommandMode) {
+            applyStandbyPillVisual()
+        }
+    }
+
+    override fun onPartialHypotheses(hypotheses: List<String>, mode: VoiceDialogueManager.ListeningMode) {
+        val primary = hypotheses.firstOrNull() ?: return
+        if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
+            tvHeardText.text = "\"$primary...\""
+        } else {
+            // Instant Siri-like visual glow on partial match WITHOUT cutting off the user's one-shot command!
+            val match = WakeWordHelper.matchAnyHypothesis(hypotheses, prefs.assistantName)
+            if (match.matched) {
+                if (!partialWakeFlashed) {
+                    partialWakeFlashed = true
+                    Log.d(TAG, "Partial wake word detected: ${match.matchedTranscript}")
+                    voiceManager.playActivationFeedback(playTone = false)
+                    updateOrbVisualState("✨", "Listening...", "#7C3AED", "#C4B5FD")
+                    minimalStatusBubble.visibility = View.VISIBLE
+                    tvLiveStatus.text = "${prefs.assistantName} heard you..."
+                    tvConfirmationText.visibility = View.GONE
+                }
+                tvHeardText.text = if (match.command.isNotBlank()) {
+                    "\"${match.command}...\""
+                } else {
+                    "\"${match.matchedTranscript}...\""
+                }
+            }
+        }
+    }
+
+    override fun onFinalHypotheses(hypotheses: List<String>, mode: VoiceDialogueManager.ListeningMode): Boolean {
+        val primary = hypotheses.firstOrNull() ?: return false
+        if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
+            processSpokenUtterance(primary)
+            return true
+        } else {
+            val match = WakeWordHelper.matchAnyHypothesis(hypotheses, prefs.assistantName)
+            partialWakeFlashed = false
+            if (match.matched) {
+                Log.d(TAG, "FINAL WAKE MATCH! transcript='${match.matchedTranscript}', cmd='${match.command}'")
+                voiceManager.playActivationFeedback(playTone = true)
+                triggerActiveListeningSession(initialCommand = match.command)
+                return true
+            } else {
+                // Non-wake-word chatter (e.g. normal phone call conversation): stay invisible & keep listening
+                if (!isInActiveCommandMode) {
+                    minimalStatusBubble.visibility = View.GONE
+                    applyStandbyPillVisual()
+                }
+                return false
+            }
+        }
+    }
+
+    override fun onListeningError(errorCode: Int, errorMessage: String, mode: VoiceDialogueManager.ListeningMode) {
+        if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
+            tvLiveStatus.text = "Standing by"
+            tvHeardText.text = errorMessage
+            isInActiveCommandMode = false
+            voiceManager.resumeStandbyAfterCommand(600L)
+            mainHandler.removeCallbacks(collapseToStandbyRunnable)
+            mainHandler.postDelayed(collapseToStandbyRunnable, 1600L)
+        }
+    }
+
+    override fun onSpeakingStarted(text: String) {
+        updateOrbVisualState("🔊", "Speaking", "#0D9488", "#5EEAD4")
+    }
+
+    override fun onSpeakingFinished(expectFollowUp: Boolean) {
+        if (isPinSafePaused) {
+            applyStandbyPillVisual()
+            return
+        }
+        if (expectFollowUp) {
+            isInActiveCommandMode = true
+            updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
+            voiceManager.startListening(VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND)
+        } else {
+            isInActiveCommandMode = false
+            applyStandbyPillVisual()
+            voiceManager.resumeStandbyAfterCommand(300L)
+            mainHandler.removeCallbacks(collapseToStandbyRunnable)
+            mainHandler.postDelayed(collapseToStandbyRunnable, 2200L)
+        }
+    }
+
+    override fun onInCallMicStatusChanged(micLockedByCarrier: Boolean) {
+        mainHandler.post {
+            isInCallMicLocked = micLockedByCarrier
+            if (!isInActiveCommandMode && !isPinSafePaused) {
+                applyStandbyPillVisual()
+            }
+        }
+    }
+
+    // --- BolKarAccessibilityService.ScreenStateListener ---
+
+    override fun onScreenAutoRead(snapshot: ScreenSnapshot) {
+        latestAutoSnapshot = snapshot
+        if (isInActiveCommandMode && !isPinSafePaused) {
+            mainHandler.post {
+                val fieldCount = snapshot.nodes.count { it.isEditable }
+                if (fieldCount > 0 && tvLiveStatus.text.startsWith("Listening")) {
+                    tvLiveStatus.text = "Listening • $fieldCount fields ready"
+                }
+            }
+        }
+    }
+
+    override fun onSensitivePinScreenChanged(isSensitive: Boolean, reason: String) {
+        mainHandler.post {
+            isPinSafePaused = isSensitive
+            if (isSensitive) {
+                isInActiveCommandMode = false
+                voiceManager.stopContinuousHotwordStandby()
+                minimalStatusBubble.visibility = View.GONE
+                applyStandbyPillVisual()
+                voiceManager.speak("Please enter your UPI PIN privately on the screen.", expectFollowUp = false)
+            } else {
+                applyStandbyPillVisual()
+                voiceManager.startContinuousHotwordStandby()
+            }
+        }
+    }
+
+    override fun onPaymentSuccessDetected(confirmationMessage: String) {
+        mainHandler.post {
+            isPinSafePaused = false
+            minimalStatusBubble.visibility = View.VISIBLE
+            tvLiveStatus.text = "Payment Complete"
+            tvHeardText.text = ""
+            tvConfirmationText.visibility = View.VISIBLE
+            tvConfirmationText.text = confirmationMessage
+            updateOrbVisualState("✅", "Paid", "#15803D", "#86EFAC")
+            voiceManager.speak(confirmationMessage, expectFollowUp = false)
+        }
+    }
+}
