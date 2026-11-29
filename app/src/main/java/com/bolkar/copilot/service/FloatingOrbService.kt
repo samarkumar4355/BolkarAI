@@ -112,6 +112,7 @@ class FloatingOrbService : Service(),
     private var pendingConfirmationAction: AgentAction? = null
     private var pendingContactChoice: PendingContactChoice? = null
     private var pendingExternalAction: (() -> Unit)? = null
+    private var lastUndoAction: AgentAction? = null
     private var latestAutoSnapshot: ScreenSnapshot? = null
     private val recentTurns = ArrayDeque<Pair<String, String>>()
 
@@ -781,6 +782,28 @@ class FloatingOrbService : Service(),
         setWaveformActive(false)
         val lower = effectiveCommand.lowercase(Locale.ROOT)
 
+        if (lower in setOf("undo", "undo that", "go back", "reverse that")) {
+            val undo = lastUndoAction
+            if (undo == null) {
+                showAndSpeak("Nothing to undo", "There is no reversible action from this session yet.", expectFollowUp = true)
+            } else {
+                val applied = BolKarAccessibilityService.executeAgentActions(listOf(undo)) == 1
+                lastUndoAction = null
+                showAndSpeak(if (applied) "Undone" else "Undo unavailable", if (applied) "I reversed the last form change." else "That screen is no longer available, so I could not undo it.", expectFollowUp = !applied)
+            }
+            return
+        }
+        if (lower in setOf("start over", "restart", "reset this")) {
+            pendingConfirmationAction = null
+            pendingExternalAction = null
+            pendingContactChoice = null
+            lastUndoAction = null
+            aiEngine.resetConversation()
+            sessionStore.clear()
+            showAndSpeak("Starting over", "Okay. I cleared this task. What would you like to do?", expectFollowUp = true)
+            return
+        }
+
         if (lower == "change" || lower == "change it" || lower == "edit") {
             pendingExternalAction = null
             pendingConfirmationAction = null
@@ -879,6 +902,11 @@ class FloatingOrbService : Service(),
             }
 
             if (decision.actions.isNotEmpty()) {
+                val fill = decision.actions.firstOrNull { it.type == ActionType.FILL_TEXT }
+                if (fill != null) {
+                    val previous = snapshot.nodes.firstOrNull { it.index == fill.nodeIndex }?.text.orEmpty()
+                    lastUndoAction = fill.copy(textToFill = previous)
+                }
                 val applied = BolKarAccessibilityService.executeAgentActions(decision.actions)
                 if (applied < decision.actions.size) {
                     pendingConfirmationAction = null
@@ -1065,7 +1093,7 @@ class FloatingOrbService : Service(),
         contactChoices.removeAllViews()
         candidates.forEachIndexed { index, contact ->
             val button = TextView(this).apply {
-                text = "${index + 1}. ${contact.displayName}\n•••• ${contact.phoneNumber.takeLast(4)} · ${contact.source}"
+                text = "${index + 1}. ${contact.displayName}\n•••• ${contact.phoneNumber.takeLast(4)} · ${contact.phoneLabel} · ${contact.source}"
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 gravity = Gravity.CENTER

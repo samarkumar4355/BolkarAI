@@ -164,6 +164,16 @@ class AppPreferences(context: Context) {
 
     fun clearTaskHistory() = secure.remove("task_history")
 
+    fun clearAllLocalData() {
+        listOf(
+            "task_history", "active_conversation_session",
+            "api_key_GEMINI", "api_key_GROQ", "api_key_OPENAI", "api_key_CUSTOM",
+            "vault_full_name", "vault_age", "vault_gender", "vault_phone", "vault_email",
+            "vault_street", "vault_landmark", "vault_city", "vault_pincode"
+        ).forEach(secure::remove)
+        prefs.edit().clear().apply()
+    }
+
     fun recordLatency(stage: String, durationMs: Long) {
         prefs.edit().putLong("latency_${stage}", durationMs).apply()
     }

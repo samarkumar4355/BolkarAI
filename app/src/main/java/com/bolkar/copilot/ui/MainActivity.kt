@@ -269,6 +269,29 @@ class MainActivity : Activity() {
                 Toast.makeText(this@MainActivity, "Local activity cleared", Toast.LENGTH_SHORT).show()
             }
         })
+        addView(Button(this@MainActivity).apply {
+            text = "Delete all local data"
+            isAllCaps = false
+            setOnClickListener {
+                prefs.clearAllLocalData()
+                Toast.makeText(this@MainActivity, "Local profile, keys, sessions, and activity deleted", Toast.LENGTH_LONG).show()
+                refreshStates()
+            }
+        })
+        addView(Button(this@MainActivity).apply {
+            text = "Send feedback"
+            isAllCaps = false
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_SENDTO).apply {
+                    data = Uri.parse("mailto:")
+                    putExtra(Intent.EXTRA_SUBJECT, "BolKar feedback")
+                    putExtra(Intent.EXTRA_TEXT, "What happened?\nWhat did you expect?\n\nBolKar version: 1.0.0")
+                }
+                try { startActivity(intent) } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "No email app found", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
     }
 
     private fun buildWakeNameCard(): View {
@@ -676,9 +699,9 @@ class MainActivity : Activity() {
         val online = network != null && manager.getNetworkCapabilities(network)
             ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         return when {
-            !online -> "Offline mode"
-            prefs.getApiKey().isBlank() -> "On-device mode"
-            else -> "Connected"
+            !online -> "Offline"
+            prefs.getApiKey().isBlank() -> "Connected · local only"
+            else -> "Using cloud AI"
         }
     }
 

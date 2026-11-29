@@ -27,7 +27,8 @@ data class ContactMatch(
     val displayName: String,
     val phoneNumber: String,
     val photoUri: String? = null,
-    val source: String = "Phone contacts"
+    val source: String = "Phone contacts",
+    val phoneLabel: String = "Phone"
 )
 
 class DeviceActionController(private val context: Context) {
@@ -62,7 +63,9 @@ class DeviceActionController(private val context: Context) {
 
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-            ContactsContract.CommonDataKinds.Phone.NUMBER
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.PHOTO_URI,
+            ContactsContract.CommonDataKinds.Phone.TYPE
         )
 
         try {
@@ -75,6 +78,8 @@ class DeviceActionController(private val context: Context) {
             )?.use { cursor ->
                 val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
                 val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val photoIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
+                val typeIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.TYPE)
                 if (nameIdx < 0 || numIdx < 0) return emptyList()
 
                 while (cursor.moveToNext()) {
@@ -86,7 +91,10 @@ class DeviceActionController(private val context: Context) {
                     }
 
                     val lowerName = name.lowercase(Locale.ROOT)
-                    val match = ContactMatch(name, rawNumber)
+                    val photo = if (photoIdx >= 0) cursor.getString(photoIdx) else null
+                    val type = if (typeIdx >= 0) cursor.getInt(typeIdx) else ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                    val label = ContactsContract.CommonDataKinds.Phone.getTypeLabel(context.resources, type, null).toString()
+                    val match = ContactMatch(name, rawNumber, photo, "Phone contacts", label)
                     when {
                         lowerName == lowerQuery -> exactMatches.add(match)
                         lowerName.startsWith(lowerQuery) || lowerName.split(" ").any { it == lowerQuery } ->
