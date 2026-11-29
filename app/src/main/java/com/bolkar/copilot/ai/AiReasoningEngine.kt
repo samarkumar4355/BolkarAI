@@ -691,6 +691,10 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             AVAILABLE ACTION TYPES:
             - FILL_TEXT (nodeIndex, textToFill, targetLabel): Fill an input box on the active screen
             - CLICK_NODE (nodeIndex, targetLabel, isHighStakes): Tap a visible button/item on screen
+            - SELECT_OPTION (nodeIndex, targetLabel): Open/select a dropdown or option list
+            - TOGGLE_CHECKBOX (nodeIndex, targetLabel): Toggle a checkbox or switch
+            - PICK_DATE (nodeIndex, targetLabel, textToFill = date): Open a date picker for a date field
+            - UPLOAD_FILE (nodeIndex, targetLabel): Open a file chooser; never guess a file
             - SCROLL_DOWN / SCROLL_UP: Scroll the current screen
             - CALL_CONTACT (targetLabel = contact name or phone number): Call a person
             - WHATSAPP_SEND (targetLabel = contact name or phone number, textToFill = message text): Send WhatsApp message
@@ -709,7 +713,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
 
             STRICT RULES:
             1. Answer the person directly. Use the previous turn to understand a correction. Ask one specific question at a time.
-            2. FORM FILLING: Immediately fill every detail the user spoke into matching INPUT_BOX nodes, then speak a brief confirmation readback of every filled field (e.g. "I've got Priya, age 34. What postal code should I enter?").
+            2. FORM FILLING: Fill matching INPUT_BOX nodes and use SELECT_OPTION, TOGGLE_CHECKBOX, PICK_DATE, UPLOAD_FILE, or SCROLL actions when the screen exposes those controls. Required or invalid fields must be explained in plain language, one at a time. Never submit without a compact review summary and confirmation.
             3. HIGH-STAKES BUTTONS: Never click Submit/Pay/Delete in the same turn as filling fields — put it in pendingConfirmationNodeIndex/pendingConfirmationLabel with requiresSafetyConfirmation = true.
 
             OUTPUT STRICT JSON ONLY:
@@ -954,16 +958,16 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             if (submitBtn != null) {
                 return AgentDecision(
                     intentType = "CONFIRM_SUBMIT",
-                    actions = listOf(
-                        AgentAction(
-                            type = ActionType.CLICK_NODE,
-                            nodeIndex = submitBtn.index,
-                            targetLabel = submitBtn.bestLabel(),
-                            isHighStakes = true
-                        )
-                    ),
+                    actions = emptyList(),
                     spokenResponse = "Tapped ${submitBtn.bestLabel()}.",
-                    expectFollowUp = false,
+                    expectFollowUp = true,
+                    requiresSafetyConfirmation = true,
+                    pendingConfirmationAction = AgentAction(
+                        type = ActionType.CLICK_NODE,
+                        nodeIndex = submitBtn.index,
+                        targetLabel = submitBtn.bestLabel(),
+                        isHighStakes = true
+                    ),
                     providerUsed = "On-Device English"
                 )
             }

@@ -261,6 +261,8 @@ class BolKarAccessibilityService : AccessibilityService() {
             val isCheckable = node.isCheckable
             val isChecked = node.isChecked
             val isPassword = node.isPassword
+            val isRequired = hint.contains("*") || desc.contains("required", true) ||
+                viewId.contains("required", true)
 
             val isMeaningfulLabel = !isEditable && !isClickable && (text.isNotBlank() || desc.isNotBlank())
             if (isMeaningfulLabel && text.length in 1..60) {
@@ -288,7 +290,8 @@ class BolKarAccessibilityService : AccessibilityService() {
                         isCheckable = isCheckable,
                         isChecked = isChecked,
                         isPassword = isPassword,
-                        bounds = boundsStr
+                        bounds = boundsStr,
+                        isRequired = isRequired
                     )
                 )
             }
@@ -394,6 +397,25 @@ class BolKarAccessibilityService : AccessibilityService() {
                     clickableTarget = clickableTarget.parent
                 }
                 (clickableTarget ?: rawNode).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+
+            ActionType.SELECT_OPTION,
+            ActionType.PICK_DATE,
+            ActionType.UPLOAD_FILE -> {
+                val rawNode = lastLoadedNodes[action.nodeIndex]
+                    ?: findClickableNodeByLabel(action.targetLabel)
+                    ?: return false
+                var clickableTarget: AccessibilityNodeInfo? = rawNode
+                while (clickableTarget != null && !clickableTarget.isClickable) clickableTarget = clickableTarget.parent
+                (clickableTarget ?: rawNode).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
+
+            ActionType.TOGGLE_CHECKBOX -> {
+                val rawNode = lastLoadedNodes[action.nodeIndex]
+                    ?: findClickableNodeByLabel(action.targetLabel)
+                    ?: return false
+                if (rawNode.isCheckable) rawNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                else rawNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
 
             ActionType.SCROLL_DOWN -> {

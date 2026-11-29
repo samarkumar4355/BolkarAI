@@ -921,12 +921,21 @@ class FloatingOrbService : Service(),
                 null
             }
 
+            val reviewSummary = if (decision.requiresSafetyConfirmation) {
+                val filled = snapshot.nodes
+                    .filter { it.isEditable && it.text.isNotBlank() && !it.isPassword }
+                    .take(6)
+                    .joinToString("\n") { "• ${it.bestLabel()}: ${it.text}" }
+                if (filled.isNotBlank()) "$filled\n\n${decision.spokenResponse}\nPlease confirm before I continue."
+                else "${decision.spokenResponse}\nPlease confirm before I continue."
+            } else decision.spokenResponse
+
             val status = if (decision.actions.isNotEmpty()) {
                 "Review the details"
             } else {
                 "Speaking..."
             }
-            showAndSpeak(status, decision.spokenResponse, expectFollowUp = decision.expectFollowUp)
+            showAndSpeak(status, reviewSummary, expectFollowUp = decision.expectFollowUp || decision.requiresSafetyConfirmation)
         }
     }
 

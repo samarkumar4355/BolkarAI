@@ -13,7 +13,8 @@ data class UiNodeElement(
     val isCheckable: Boolean,
     val isChecked: Boolean,
     val isPassword: Boolean,
-    val bounds: String
+    val bounds: String,
+    val isRequired: Boolean = false
 ) {
     fun bestLabel(): String {
         return when {
@@ -55,6 +56,10 @@ data class ScreenSnapshot(
             if (node.isEditable) roles.add("INPUT_BOX")
             if (node.isClickable) roles.add("BUTTON/CLICKABLE")
             if (node.isCheckable) roles.add(if (node.isChecked) "CHECKED_BOX" else "UNCHECKED_BOX")
+            if (node.className.contains("Spinner", true) || node.className.contains("Dropdown", true)) roles.add("DROPDOWN")
+            if (node.className.contains("Radio", true)) roles.add("RADIO_OPTION")
+            if (node.className.contains("Date", true)) roles.add("DATE_PICKER")
+            if (node.isRequired) roles.add("REQUIRED")
             if (roles.isEmpty()) roles.add("TEXT_LABEL")
 
             val idPart = if (node.viewId.isNotBlank()) " id='${node.viewId.substringAfterLast("/")}'" else ""
@@ -73,6 +78,10 @@ enum class ActionType {
     // On-screen form & UI actions
     FILL_TEXT,
     CLICK_NODE,
+    SELECT_OPTION,
+    TOGGLE_CHECKBOX,
+    PICK_DATE,
+    UPLOAD_FILE,
     SCROLL_DOWN,
     SCROLL_UP,
 
