@@ -551,7 +551,7 @@ class FloatingOrbService : Service(),
         val fieldCount = snapshot.nodes.count { it.isEditable }
 
         minimalStatusBubble.visibility = View.VISIBLE
-        tvLiveStatus.text = if (fieldCount > 0) "Auto-read $fieldCount fields • Listening" else "Yes? Listening..."
+        tvLiveStatus.text = if (fieldCount > 0) "I can help with this form." else "I’m listening."
         tvConfirmationText.visibility = View.GONE
 
         if (initialCommand.isNotBlank()) {
@@ -559,7 +559,7 @@ class FloatingOrbService : Service(),
             tvHeardText.text = "\"$initialCommand\""
             processSpokenUtterance(initialCommand)
         } else {
-            tvHeardText.text = "Speak any command or details..."
+            tvHeardText.text = "What would you like to do?"
             updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
             voiceManager.startListening(VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND)
         }
@@ -632,7 +632,7 @@ class FloatingOrbService : Service(),
         if (lower == "stop" || lower == "cancel" || lower == "close" || lower == "exit" || lower == "no" || lower == "never mind") {
             pendingConfirmationAction = null
             pendingContactChoice = null
-            showAndSpeak("Cancelled", "Okay.", expectFollowUp = false)
+            showAndSpeak("Cancelled", "Okay, I’ll leave it there.", expectFollowUp = false)
             return
         }
 
@@ -644,7 +644,7 @@ class FloatingOrbService : Service(),
             if (chosen != null) {
                 executeResolvedContactAction(contactChoice.actionType, chosen, contactChoice.messageText)
             } else {
-                showAndSpeak("Contact not matched", "I didn't match that contact. Please say the full name.", expectFollowUp = true)
+                showAndSpeak("Contact not matched", "Which contact did you mean? Try saying their full name.", expectFollowUp = true)
             }
             return
         }
@@ -657,8 +657,9 @@ class FloatingOrbService : Service(),
         ) {
             val action = pendingConfirmationAction!!
             pendingConfirmationAction = null
-            BolKarAccessibilityService.executeAgentActions(listOf(action))
-            showAndSpeak("Confirmed", "Confirmed. Tapped ${action.targetLabel}.", expectFollowUp = false)
+            val applied = BolKarAccessibilityService.executeAgentActions(listOf(action)) == 1
+            val reply = if (applied) "I tapped ${action.targetLabel}." else "I couldn’t tap ${action.targetLabel}. Is it still on your screen?"
+            showAndSpeak(if (applied) "Confirmed" else "Check screen", reply, expectFollowUp = !applied)
             return
         }
 
@@ -680,7 +681,12 @@ class FloatingOrbService : Service(),
             }
 
             if (decision.actions.isNotEmpty()) {
-                BolKarAccessibilityService.executeAgentActions(decision.actions)
+                val applied = BolKarAccessibilityService.executeAgentActions(decision.actions)
+                if (applied < decision.actions.size) {
+                    pendingConfirmationAction = null
+                    showAndSpeak("Check screen", "I couldn’t finish that step. Can you check what’s on your screen?", expectFollowUp = true)
+                    return@launch
+                }
             }
 
             pendingConfirmationAction = if (decision.requiresSafetyConfirmation) {
@@ -690,7 +696,7 @@ class FloatingOrbService : Service(),
             }
 
             val status = if (decision.actions.isNotEmpty()) {
-                "Filled ${decision.actions.size} field(s) • Confirming"
+                "Review the details"
             } else {
                 "Speaking..."
             }
@@ -849,7 +855,7 @@ class FloatingOrbService : Service(),
                 val names = top.joinToString(", ") { it.displayName }
                 showAndSpeak(
                     "Choose contact",
-                    "I found $names. Which one?",
+                    "I found a few matches: $names. Which one did you mean?",
                     expectFollowUp = true
                 )
             }
@@ -1063,7 +1069,7 @@ class FloatingOrbService : Service(),
                 voiceManager.stopContinuousHotwordStandby()
                 minimalStatusBubble.visibility = View.GONE
                 applyStandbyPillVisual()
-                voiceManager.speak("Please enter your UPI PIN privately on the screen.", expectFollowUp = false)
+                voiceManager.speak("I’ll pause here so you can enter your PIN privately.", expectFollowUp = false)
             } else {
                 applyStandbyPillVisual()
                 voiceManager.startContinuousHotwordStandby()
