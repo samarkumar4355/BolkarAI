@@ -102,6 +102,18 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("show_conversation_panel", true)
         set(value) = prefs.edit().putBoolean("show_conversation_panel", value).apply()
 
+    var hideOnSensitiveScreens: Boolean
+        get() = prefs.getBoolean("hide_on_sensitive_screens", true)
+        set(value) = prefs.edit().putBoolean("hide_on_sensitive_screens", value).apply()
+
+    var orbPositionX: Int
+        get() = prefs.getInt("orb_position_x", 16)
+        set(value) = prefs.edit().putInt("orb_position_x", value).apply()
+
+    var orbPositionY: Int
+        get() = prefs.getInt("orb_position_y", 96)
+        set(value) = prefs.edit().putInt("orb_position_y", value).apply()
+
     var preSubmitGuardrailEnabled: Boolean
         get() = prefs.getBoolean("pre_submit_guardrail", true)
         set(value) = prefs.edit().putBoolean("pre_submit_guardrail", value).apply()

@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -253,6 +254,13 @@ class MainActivity : Activity() {
         addView(label("Developer timing · ${prefs.latencySummary()}", 12, "#5C7567").apply {
             setPadding(0, dp(10), 0, 0)
         })
+        addView(CheckBox(this@MainActivity).apply {
+            text = "Hide BolKar on PIN, OTP, password, and CVV screens"
+            isChecked = prefs.hideOnSensitiveScreens
+            setTextColor(Color.parseColor("#385848"))
+            setOnCheckedChangeListener { _, checked -> prefs.hideOnSensitiveScreens = checked }
+        })
+        addView(label("When enabled, the orb and listening loop pause automatically while a sensitive screen is detected.", 12, "#6B7F73"))
         addView(Button(this@MainActivity).apply {
             text = "Clear local activity"
             isAllCaps = false

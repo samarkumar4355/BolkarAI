@@ -29,6 +29,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import com.bolkar.copilot.ai.AiReasoningEngine
 import com.bolkar.copilot.data.AppPreferences
 import com.bolkar.copilot.data.ConversationSessionStore
@@ -93,9 +95,14 @@ class FloatingOrbService : Service(),
     private lateinit var minimalStatusBubble: LinearLayout
     private lateinit var tvLiveStatus: TextView
     private lateinit var tvHeardText: TextView
+    private lateinit var tvConversationHistory: TextView
     private lateinit var tvConfirmationText: TextView
     private lateinit var actionControls: LinearLayout
     private lateinit var contactChoices: LinearLayout
+    private lateinit var waveformText: TextView
+    private lateinit var btnPanelToggle: TextView
+    private var panelExpanded = true
+    private var waveformAnimator: ObjectAnimator? = null
 
     private var isInActiveCommandMode = false
     private var isPinSafePaused = false
@@ -116,6 +123,12 @@ class FloatingOrbService : Service(),
         if (!isInActiveCommandMode && !isPinSafePaused) {
             minimalStatusBubble.visibility = View.GONE
             applyStandbyPillVisual()
+        }
+    }
+    private val sessionTimeoutRunnable = Runnable {
+        if (isInActiveCommandMode && !isPinSafePaused) {
+            showAndSpeak("Session paused", "I paused this conversation for your privacy. Tap BolKar when you’re ready to continue.", expectFollowUp = false)
+            isInActiveCommandMode = false
         }
     }
 
@@ -174,6 +187,8 @@ class FloatingOrbService : Service(),
         isRunning = false
         isInActiveCommandMode = false
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
+        mainHandler.removeCallbacks(sessionTimeoutRunnable)
+        waveformAnimator?.cancel()
         unregisterTelephonyCallListener()
         if (BolKarAccessibilityService.screenStateListener === this) {
             BolKarAccessibilityService.screenStateListener = null
@@ -371,8 +386,8 @@ class FloatingOrbService : Service(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(16)
-            y = dp(96)
+            x = dp(prefs.orbPositionX)
+            y = dp(prefs.orbPositionY)
         }
 
         val container = LinearLayout(this).apply {
@@ -451,6 +466,16 @@ class FloatingOrbService : Service(),
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        btnPanelToggle = TextView(this).apply {
+            text = "⌃"
+            setTextColor(Color.parseColor("#7C3AED"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(4), 0)
+            contentDescription = "Collapse conversation panel"
+            setOnClickListener { togglePanel() }
+        }
+
         tvLiveStatus = TextView(this).apply {
             text = "Listening..."
             setTextColor(Color.parseColor("#7C3AED"))
@@ -469,13 +494,22 @@ class FloatingOrbService : Service(),
         }
 
         topRow.addView(tvLiveStatus)
+        topRow.addView(btnPanelToggle)
         topRow.addView(btnStopClose)
 
         tvHeardText = TextView(this).apply {
-            text = "Speak any command..."
+            text = "BolKar heard…"
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(7), 0, dp(3))
+        }
+
+        waveformText = TextView(this).apply {
+            text = "▂ ▃ ▅ ▃ ▂"
+            setTextColor(Color.parseColor("#C084FC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(0, dp(3), 0, 0)
+            visibility = View.GONE
         }
 
         tvConfirmationText = TextView(this).apply {
@@ -484,6 +518,14 @@ class FloatingOrbService : Service(),
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(4), 0, 0)
+            visibility = View.GONE
+        }
+
+        tvConversationHistory = TextView(this).apply {
+            text = ""
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(8), 0, 0)
             visibility = View.GONE
         }
 
@@ -518,7 +560,9 @@ class FloatingOrbService : Service(),
 
         minimalStatusBubble.addView(topRow)
         minimalStatusBubble.addView(tvHeardText)
+        minimalStatusBubble.addView(waveformText)
         minimalStatusBubble.addView(tvConfirmationText)
+        minimalStatusBubble.addView(tvConversationHistory)
         minimalStatusBubble.addView(actionControls)
         minimalStatusBubble.addView(contactChoices)
 
@@ -562,6 +606,8 @@ class FloatingOrbService : Service(),
                 }
 
                 MotionEvent.ACTION_UP -> {
+                    prefs.orbPositionX = layoutParams.x / resources.displayMetrics.density.toInt().coerceAtLeast(1)
+                    prefs.orbPositionY = layoutParams.y / resources.displayMetrics.density.toInt().coerceAtLeast(1)
                     if (!isDragging) {
                         onOrbTapped()
                     }
@@ -583,10 +629,40 @@ class FloatingOrbService : Service(),
         }
     }
 
+    private fun togglePanel() {
+        panelExpanded = !panelExpanded
+        btnPanelToggle.text = if (panelExpanded) "⌃" else "⌄"
+        btnPanelToggle.contentDescription = if (panelExpanded) "Collapse conversation panel" else "Expand conversation panel"
+        val visibility = if (panelExpanded) View.VISIBLE else View.GONE
+        tvHeardText.visibility = visibility
+        waveformText.visibility = if (panelExpanded && isInActiveCommandMode) View.VISIBLE else View.GONE
+        tvConversationHistory.visibility = if (panelExpanded && tvConversationHistory.text.isNotBlank()) View.VISIBLE else View.GONE
+        tvConfirmationText.visibility = if (panelExpanded) tvConfirmationText.visibility else View.GONE
+        actionControls.visibility = if (panelExpanded && isInActiveCommandMode) View.VISIBLE else View.GONE
+        contactChoices.visibility = if (panelExpanded) contactChoices.visibility else View.GONE
+    }
+
+    private fun setWaveformActive(active: Boolean) {
+        waveformAnimator?.cancel()
+        if (!active || !panelExpanded) {
+            waveformText.visibility = View.GONE
+            return
+        }
+        waveformText.visibility = View.VISIBLE
+        waveformAnimator = ObjectAnimator.ofFloat(waveformText, View.ALPHA, 0.35f, 1f).apply {
+            duration = 520L
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
     private fun triggerActiveListeningSession(initialCommand: String = "") {
         if (isPinSafePaused) return
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
         isInActiveCommandMode = true
+        mainHandler.removeCallbacks(sessionTimeoutRunnable)
+        mainHandler.postDelayed(sessionTimeoutRunnable, 90_000L)
         partialWakeFlashed = false
 
         val snapshot = BolKarAccessibilityService.captureCurrentScreen()
@@ -604,6 +680,7 @@ class FloatingOrbService : Service(),
         } else {
             tvHeardText.text = "What would you like to do?"
             updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
+            setWaveformActive(true)
             voiceManager.startListening(VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND)
         }
     }
@@ -615,6 +692,8 @@ class FloatingOrbService : Service(),
         pendingConfirmationAction = null
         pendingContactChoice = null
         pendingExternalAction = null
+        mainHandler.removeCallbacks(sessionTimeoutRunnable)
+        setWaveformActive(false)
         contactChoices.visibility = View.GONE
         sessionStore.clear()
         voiceManager.cancelListening()
@@ -661,6 +740,9 @@ class FloatingOrbService : Service(),
         tvConfirmationText.visibility = View.VISIBLE
         tvConfirmationText.text = message
         actionControls.visibility = if (expectFollowUp) View.VISIBLE else View.GONE
+        setWaveformActive(false)
+        mainHandler.removeCallbacks(sessionTimeoutRunnable)
+        if (expectFollowUp) mainHandler.postDelayed(sessionTimeoutRunnable, 90_000L)
         session = session.copy(
             lastQuestion = if (expectFollowUp) message else session.lastQuestion,
             updatedAt = System.currentTimeMillis()
@@ -668,6 +750,10 @@ class FloatingOrbService : Service(),
         sessionStore.save(session)
         if (recentTurns.size >= 8) recentTurns.removeFirst()
         recentTurns.addLast(tvHeardText.text.toString().trim('"') to message)
+        tvConversationHistory.text = recentTurns.takeLast(3).joinToString("\n") { (heard, reply) ->
+            "${heard.take(48)}\n  ${reply.replace(Regex("\\s+"), " ").take(72)}"
+        }
+        tvConversationHistory.visibility = if (panelExpanded) View.VISIBLE else View.GONE
         if (!expectFollowUp) {
             // Once TTS finishes, onSpeakingFinished will cleanly collapse bubble & resume standby
             isInActiveCommandMode = false
@@ -690,7 +776,9 @@ class FloatingOrbService : Service(),
             trimmed
         }
 
-        tvHeardText.text = "\"$effectiveCommand\""
+        tvHeardText.text = "BolKar heard: \"$effectiveCommand\""
+        tvLiveStatus.text = "Understanding"
+        setWaveformActive(false)
         val lower = effectiveCommand.lowercase(Locale.ROOT)
 
         if (lower == "change" || lower == "change it" || lower == "edit") {
@@ -1107,6 +1195,7 @@ class FloatingOrbService : Service(),
     override fun onListeningStarted(mode: VoiceDialogueManager.ListeningMode) {
         if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
             updateOrbVisualState("🔴", "Listening", "#DC2626", "#FCA5A5")
+            setWaveformActive(true)
             val fieldCount = latestAutoSnapshot?.nodes?.count { it.isEditable } ?: 0
             tvLiveStatus.text = if (fieldCount > 0) "Listening • $fieldCount fields ready" else "Listening..."
         } else if (!partialWakeFlashed && !isInActiveCommandMode) {
@@ -1117,7 +1206,7 @@ class FloatingOrbService : Service(),
     override fun onPartialHypotheses(hypotheses: List<String>, mode: VoiceDialogueManager.ListeningMode) {
         val primary = hypotheses.firstOrNull() ?: return
         if (mode == VoiceDialogueManager.ListeningMode.ACTIVE_COMMAND) {
-            tvHeardText.text = "\"$primary...\""
+            tvHeardText.text = "BolKar heard: \"$primary...\""
         } else {
             // Instant Siri-like visual glow on partial match WITHOUT cutting off the user's one-shot command!
             val match = WakeWordHelper.matchAnyHypothesis(hypotheses, prefs.assistantName)
@@ -1226,7 +1315,7 @@ class FloatingOrbService : Service(),
             if (isSensitive) {
                 isInActiveCommandMode = false
                 voiceManager.stopContinuousHotwordStandby()
-                minimalStatusBubble.visibility = View.GONE
+                if (prefs.hideOnSensitiveScreens) minimalStatusBubble.visibility = View.GONE
                 applyStandbyPillVisual()
                 voiceManager.speak("I’ll pause here so you can enter your PIN privately.", expectFollowUp = false)
             } else {
