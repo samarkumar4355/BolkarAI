@@ -383,19 +383,19 @@ class FloatingOrbService : Service(),
         orbPillLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = roundedBg(Color.parseColor("#1E1B4B"), 28, Color.parseColor("#818CF8"), 2)
+            background = roundedBg(Color.parseColor("#FFF7FF"), 28, Color.parseColor("#D8B4FE"), 2)
             setPadding(dp(14), dp(10), dp(16), dp(10))
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
         }
 
         orbIconText = TextView(this).apply {
-            text = "✨"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            text = "🌼"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         }
 
         orbStatusText = TextView(this).apply {
             text = wakePromptLabel()
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#4C1D95"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(8), 0, 0, 0)
@@ -437,8 +437,9 @@ class FloatingOrbService : Service(),
 
         minimalStatusBubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg(Color.parseColor("#E60F172A"), 14, Color.parseColor("#334155"), 1)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedBg(Color.parseColor("#FFFFFE"), 20, Color.parseColor("#E9D5FF"), 1)
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            elevation = dp(12).toFloat()
             visibility = View.GONE
             val lp = LinearLayout.LayoutParams(dp(295), LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.topMargin = dp(6)
@@ -452,17 +453,18 @@ class FloatingOrbService : Service(),
 
         tvLiveStatus = TextView(this).apply {
             text = "Listening..."
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(Color.parseColor("#7C3AED"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
 
         val btnStopClose = TextView(this).apply {
             text = "✕"
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(10), dp(2), dp(2), dp(2))
+            text = "×"
+            setTextColor(Color.parseColor("#7C3AED"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setPadding(dp(12), dp(0), dp(2), dp(0))
             setOnClickListener { revertToHotwordStandby() }
         }
 
@@ -471,15 +473,15 @@ class FloatingOrbService : Service(),
 
         tvHeardText = TextView(this).apply {
             text = "Speak any command..."
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(4), 0, dp(2))
+            setTextColor(Color.parseColor("#64748B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(7), 0, dp(3))
         }
 
         tvConfirmationText = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#A7F3D0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(Color.parseColor("#166534"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(4), 0, 0)
             visibility = View.GONE
@@ -492,13 +494,14 @@ class FloatingOrbService : Service(),
         }
         fun control(label: String, action: () -> Unit): TextView = TextView(this).apply {
             text = label
-            setTextColor(Color.parseColor("#D7F5D3"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            background = roundedBg(Color.parseColor("#245D4B"), 18)
+            setTextColor(Color.parseColor("#5B21B6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = roundedBg(Color.parseColor("#F3E8FF"), 16, Color.parseColor("#DDD6FE"), 1)
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(5), dp(9), dp(5), dp(9))
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) }
         }
         actionControls.addView(control("Confirm") { processSpokenUtterance("yes") })
         actionControls.addView(control("Cancel") { processSpokenUtterance("cancel") })
@@ -631,10 +634,21 @@ class FloatingOrbService : Service(),
             if (!::orbIconText.isInitialized) return@post
             orbIconText.text = icon
             orbStatusText.text = label
+            val friendlyBackground = when (label.lowercase(Locale.ROOT)) {
+                "listening" -> Color.parseColor("#FFF1F2")
+                "working...", "thinking...", "understanding..." -> Color.parseColor("#FFF7ED")
+                else -> Color.parseColor("#FFF7FF")
+            }
+            val friendlyText = when (label.lowercase(Locale.ROOT)) {
+                "listening" -> Color.parseColor("#BE123C")
+                "working...", "thinking...", "understanding..." -> Color.parseColor("#9A3412")
+                else -> Color.parseColor("#4C1D95")
+            }
+            orbStatusText.setTextColor(friendlyText)
             orbPillLayout.background = roundedBg(
-                Color.parseColor(bgColorHex),
+                friendlyBackground,
                 28,
-                Color.parseColor(strokeColorHex),
+                Color.parseColor("#E9D5FF"),
                 2
             )
         }
