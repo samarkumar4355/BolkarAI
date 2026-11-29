@@ -182,7 +182,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             return@withContext AgentDecision(
                 intentType = "UPI_PIN_HANDOFF",
                 actions = emptyList(),
-                spokenResponse = "Secure UPI PIN screen detected. Please enter your PIN privately on the screen.",
+                spokenResponse = "I’ll pause here so you can enter your PIN privately.",
                 expectFollowUp = false,
                 pauseForPinHandoff = true,
                 providerUsed = "SafetyGuardrail"
@@ -237,6 +237,16 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
     private fun detectDirectOsCommand(utterance: String): AgentDecision? {
         val trimmed = utterance.trim()
         val lower = trimmed.lowercase(Locale.ROOT)
+
+        val greeting = lower.trimEnd('.', '!', '?')
+        val socialReply = when (greeting) {
+            "hi", "hello", "hey there" -> "Hi! What would you like to do?"
+            "help", "what can you do" -> "I can help fill a form, open an app, or set a timer. What would you like to try?"
+            "thanks", "thank you" -> "You're welcome."
+            else -> null
+        }
+        if (socialReply != null) return AgentDecision("CONVERSATION", emptyList(), socialReply,
+            expectFollowUp = greeting !in setOf("thanks", "thank you"))
 
         // 0. CALL CONTROL COMMANDS (Cut / End / Hang up / Answer / Speaker / Mute)
         val endCallTriggers = listOf(
@@ -660,8 +670,8 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             - NAV_BACK / NAV_HOME / NAV_RECENTS / OPEN_NOTIFICATIONS / TAKE_SCREENSHOT
 
             STRICT RULES:
-            1. ALWAYS respond in clear, concise ENGLISH only. No long filler.
-            2. FORM FILLING: Immediately fill every detail the user spoke into matching INPUT_BOX nodes, then speak a brief confirmation readback of every filled field (e.g. "Filled Full Name is Priya, Age is 34. Remaining: Gender and Pincode. Tell me those, or say Submit.").
+            1. Speak in everyday English. Answer the person directly. Use contractions when they sound natural. Use the previous turn to understand a correction. Ask one specific question at a time.
+            2. FORM FILLING: Immediately fill every detail the user spoke into matching INPUT_BOX nodes, then speak a brief confirmation readback of every filled field (e.g. "I've got Priya, age 34. What postal code should I enter?").
             3. HIGH-STAKES BUTTONS: Never click Submit/Pay/Delete in the same turn as filling fields — put it in pendingConfirmationNodeIndex/pendingConfirmationLabel with requiresSafetyConfirmation = true.
 
             OUTPUT STRICT JSON ONLY:
@@ -676,7 +686,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                   "isHighStakes": false
                 }
               ],
-              "spokenResponse": "Concise English confirmation or reply",
+              "spokenResponse": "A natural spoken reply that fits this turn",
               "expectFollowUp": false,
               "requiresSafetyConfirmation": false,
               "pendingConfirmationNodeIndex": -1,
@@ -969,7 +979,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                 return AgentDecision(
                     intentType = "UPI_FLOW",
                     actions = actions,
-                    spokenResponse = "Selected $recipient and filled amount $amount rupees. Say Yes to proceed to UPI PIN.",
+                    spokenResponse = "That's $amount rupees to $recipient. Shall I continue to the PIN screen?",
                     expectFollowUp = true,
                     requiresSafetyConfirmation = true,
                     pendingConfirmationAction = AgentAction(ActionType.CLICK_NODE, payButton.index, targetLabel = payButton.bestLabel(), isHighStakes = true),
@@ -1037,32 +1047,28 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             val allFilledSummary = editableNodes.mapNotNull { node ->
                 val newlyFilled = fillActions.find { it.nodeIndex == node.index }?.textToFill
                 val value = newlyFilled ?: node.text
-                if (value.isNotBlank()) "${node.bestLabel()} is $value" else null
+                if (value.isNotBlank()) "$value for ${node.bestLabel()}" else null
             }.joinToString(", ")
 
             return if (stillEmptyNodes.isNotEmpty()) {
-                val missingNames = formatList(stillEmptyNodes.map { it.bestLabel() })
+                val nextField = stillEmptyNodes.first().bestLabel()
                 AgentDecision(
                     intentType = "FORM_FILL_CONFIRM",
                     actions = fillActions,
-                    spokenResponse = "Filled $allFilledSummary. Remaining: $missingNames. Tell me those, or say Submit.",
+                    spokenResponse = "I have $allFilledSummary. What should I enter for $nextField?",
                     expectFollowUp = true,
-                    requiresSafetyConfirmation = submitBtn != null,
-                    pendingConfirmationAction = submitBtn?.let {
-                        AgentAction(ActionType.CLICK_NODE, it.index, targetLabel = it.bestLabel(), isHighStakes = true)
-                    },
                     providerUsed = "On-Device English"
                 )
             } else {
                 val confirmTail = if (submitBtn != null) {
-                    "Please confirm — say Yes to ${submitBtn.bestLabel()}, or tell me any change."
+                    "Should I tap ${submitBtn.bestLabel()}, or would you like to change something?"
                 } else {
-                    "Please confirm if all details are correct."
+                    "Does that look right?"
                 }
                 AgentDecision(
                     intentType = "FORM_COMPLETE_CONFIRM",
                     actions = fillActions,
-                    spokenResponse = "Filled $allFilledSummary. $confirmTail",
+                    spokenResponse = "I have $allFilledSummary. $confirmTail",
                     expectFollowUp = true,
                     requiresSafetyConfirmation = submitBtn != null,
                     pendingConfirmationAction = submitBtn?.let {
@@ -1093,7 +1099,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             spokenResponse = if (editableNodes.isNotEmpty()) {
                 "Please tell me your ${formatList(editableNodes.take(4).map { it.bestLabel() })}."
             } else {
-                "Please repeat your command."
+                "Could you say that another way? You can ask me to open an app or set a timer."
             },
             expectFollowUp = true,
             providerUsed = "On-Device English"

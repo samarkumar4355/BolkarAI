@@ -45,6 +45,10 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(245, 247, 244)
+        window.navigationBarColor = Color.rgb(245, 247, 244)
+        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         BolKarAccessibilityService.sandboxBridge = this
         setContentView(buildRootLayout())
         switchToTab(SandboxTab.FORM)
@@ -88,8 +92,9 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
     private fun buildRootLayout(): View {
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setBackgroundColor(Color.parseColor("#F5F7F4"))
             isFillViewport = true
+            fitsSystemWindows = true
         }
 
         val root = LinearLayout(this).apply {
@@ -105,7 +110,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
         val btnBack = TextView(this).apply {
             text = "← Back"
-            setTextColor(Color.parseColor("#93C5FD"))
+            setTextColor(Color.parseColor("#21624F"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(dp(4), dp(6), dp(14), dp(6))
@@ -113,8 +118,8 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         }
 
         val tvTitle = TextView(this).apply {
-            text = "Test Form"
-            setTextColor(Color.WHITE)
+            text = "Practice space"
+            setTextColor(Color.rgb(22,61,52))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -164,7 +169,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         for ((t, view) in tabButtons) {
             if (t == tab) {
                 view.setTextColor(Color.WHITE)
-                view.background = roundedBg("#4F46E5", 10)
+                view.background = roundedBg("#21624F", 10)
             } else {
                 view.setTextColor(Color.parseColor("#94A3B8"))
                 view.background = roundedBg("#1E293B", 10)
@@ -192,7 +197,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
         val tvResult = TextView(this).apply {
             text = ""
-            setTextColor(Color.parseColor("#4ADE80"))
+            setTextColor(Color.parseColor("#246546"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(10), 0, 0)
@@ -218,7 +223,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         val card = makeCard()
         val tvSelected = TextView(this).apply {
             text = if (selectedUpiRecipient.isBlank()) "Recipient: Not selected" else "Recipient: $selectedUpiRecipient"
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor("#21624F"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(6))
@@ -258,26 +263,16 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
         val card = makeCard()
         val tvInfo = TextView(this).apply {
-            text = "🔒 Enter UPI PIN • ₹$enteredUpiAmount to $selectedUpiRecipient"
-            setTextColor(Color.parseColor("#FDE68A"))
+            text = "Practice payment of ₹$enteredUpiAmount to $selectedUpiRecipient. In a payment app, this step is private."
+            setTextColor(Color.parseColor("#3D584B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(12))
         }
 
-        val etPin = EditText(this).apply {
-            hint = "4-Digit PIN"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            setHintTextColor(Color.parseColor("#94A3B8"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
-            background = roundedBg("#0F172A", 10, "#475569", 1)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-
         val btnConfirmPin = Button(this).apply {
-            text = "Confirm PIN"
+            text = "Finish practice payment"
+            isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
@@ -289,7 +284,6 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         }
 
         card.addView(tvInfo)
-        card.addView(etPin)
         card.addView(btnConfirmPin)
         contentContainer.addView(card)
     }
@@ -298,20 +292,20 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         isSimulatedUpiPinScreen = false
         BolKarAccessibilityService.screenStateListener?.onSensitivePinScreenChanged(false, "")
 
-        val msg = "$enteredUpiAmount rupees sent to $selectedUpiRecipient."
+        val msg = "Practice complete. No money was sent."
         contentContainer.removeAllViews()
         activeNodes.clear()
 
         val card = makeCard()
         val tvDone = TextView(this).apply {
             text = "✓ $msg"
-            setTextColor(Color.parseColor("#4ADE80"))
+            setTextColor(Color.parseColor("#246546"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, dp(8), 0, dp(14))
         }
         card.addView(tvDone)
-        addButton(card, 1, "btn_new_pay", "New Transfer", "#4F46E5") {
+        addButton(card, 1, "btn_new_pay", "New Transfer", "#21624F") {
             selectedUpiRecipient = ""
             switchToTab(SandboxTab.UPI)
         }
@@ -323,7 +317,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
     private fun makeCard(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#111827", 16, "#1F2937", 1)
+            background = roundedBg("#FFFFFF", 18, "#D8E1D9", 1)
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
     }
@@ -338,9 +332,9 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
             hint = label
             contentDescription = label
             setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = roundedBg("#1E293B", 10, "#334155", 1)
+            setTextColor(Color.rgb(22,61,52))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            background = roundedBg("#F5F7F4", 10, "#B5C5BA", 1)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setSingleLine(true)
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46))

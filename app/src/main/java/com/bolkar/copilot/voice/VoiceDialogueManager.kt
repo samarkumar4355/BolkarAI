@@ -110,7 +110,16 @@ class VoiceDialogueManager(
                         tts?.setLanguage(Locale.ENGLISH)
                     }
                 }
-                tts?.setSpeechRate(1.05f)
+                tts?.let { engine ->
+                    val current = engine.voice
+                    val clearer = engine.voices.orEmpty()
+                        .filter { voice -> current != null && voice.locale == current.locale &&
+                            !voice.isNetworkConnectionRequired && voice.quality > current.quality &&
+                            TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in voice.features.orEmpty() }
+                        .maxByOrNull { it.quality }
+                    if (clearer != null) engine.voice = clearer
+                }
+                tts?.setSpeechRate(1.0f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
 
@@ -503,7 +512,7 @@ class VoiceDialogueManager(
 
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH -> "Didn't hear anything."
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn’t hear anything. Try speaking again."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
                         SpeechRecognizer.ERROR_AUDIO -> if (isInCallMode) "Call audio holds microphone." else "Audio error."
                         else -> "Voice paused (code $error)."

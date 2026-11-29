@@ -55,6 +55,10 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(245, 247, 244)
+        window.navigationBarColor = Color.rgb(245, 247, 244)
+        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+            android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         prefs = AppPreferences(this)
         aiEngine = AiReasoningEngine(prefs)
 
@@ -107,103 +111,96 @@ class MainActivity : Activity() {
 
     private fun buildMinimalDashboard(): View {
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#0B0F19"))
+            setBackgroundColor(Color.rgb(245, 247, 244))
             isFillViewport = true
+            fitsSystemWindows = true
         }
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(24), dp(18), dp(28))
+            setPadding(dp(20), dp(20), dp(20), dp(32))
         }
+        val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        brand.addView(ImageView(this).apply { setImageResource(R.drawable.bolkar_logo) }, dp(40), dp(40))
+        brand.addView(label("BolKar", 26, "#163D34").apply { setPadding(dp(10), 0, 0, 0) })
+        root.addView(brand)
 
-        // --- CLEAN HEADER WITH BRAND LOGO ---
-        val headerRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(4))
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(19,57,47), Color.rgb(37,90,73))).apply { cornerRadius = dp(24).toFloat() }
+            setPadding(dp(22), dp(24), dp(22), dp(22))
         }
-
-        val logoView = ImageView(this).apply {
-            setImageResource(R.drawable.bolkar_logo)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-                rightMargin = dp(12)
-            }
-        }
-
-        val title = TextView(this).apply {
-            text = "BolKar"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-
-        headerRow.addView(logoView)
-        headerRow.addView(title)
-
-        tvSubtitle = TextView(this).apply {
-            text = "Say \"Hey ${prefs.assistantName}\" or \"Hey BolKar\" anytime — zero taps"
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(0, dp(2), 0, dp(16))
-        }
-
-        // Primary Actions Row
-        val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
+        root.addView(hero, sectionParams())
+        hero.addView(label("Voice assistant", 15, "#C6E9CA"))
+        hero.addView(label("How can I help?", 34, "#FFFFFF"))
+        tvSubtitle = label("", 16, "#D8EBDD").apply { setPadding(0, dp(8), 0, dp(16)) }
+        hero.addView(tvSubtitle)
         btnToggleOrb = Button(this).apply {
-            text = "Start Voice Co-Pilot"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBg("#4F46E5", 12)
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1.3f).apply {
-                rightMargin = dp(10)
-            }
+            isAllCaps = false
+            setTextColor(Color.rgb(18, 55, 44))
             setOnClickListener { toggleFloatingOrbService() }
         }
+        hero.addView(btnToggleOrb)
 
-        val btnTestForm = Button(this).apply {
-            text = "Test Form"
+        val practice = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#FFFFFF", 20, "#D8E1D9", 1)
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+        }
+        root.addView(practice, sectionParams())
+        practice.addView(label("Try a practice form", 21, "#163D34"))
+        practice.addView(label("Say your details and review them before submitting.", 16, "#496359"))
+        practice.addView(Button(this).apply {
+            text = "Open practice form"
+            isAllCaps = false
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBg("#0D9488", 12)
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            background = roundedBg("#21624F", 12)
             setOnClickListener {
                 saveCurrentFormToProvider(prefs.selectedProvider)
-                if (Settings.canDrawOverlays(this@MainActivity)) {
-                    startFloatingOrb(autoStartVoice = true)
-                }
+                if (Settings.canDrawOverlays(this@MainActivity) &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                ) startFloatingOrb(autoStartVoice = true)
                 startActivity(Intent(this@MainActivity, DemoSandboxActivity::class.java))
             }
-        }
-
-        actionsRow.addView(btnToggleOrb)
-        actionsRow.addView(btnTestForm)
-
-        // Dynamic Compact Permissions Container (only shows buttons for missing permissions)
-        permissionsContainer = LinearLayout(this).apply {
+        }, sectionParams())
+        permissionsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        addFold(root, "App permissions", permissionsContainer)
+        val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = dp(14)
-            layoutParams = lp
+            addView(buildWakeNameCard())
+            addView(buildApiCard())
         }
-
-        root.addView(headerRow)
-        root.addView(tvSubtitle)
-        root.addView(actionsRow)
-        root.addView(permissionsContainer)
-        root.addView(buildWakeNameCard())
-        root.addView(buildApiCard())
-
+        addFold(root, "Voice and AI settings", settings)
         scroll.addView(root)
         return scroll
+    }
+
+    private fun sectionParams() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
+
+    private fun label(value: String, size: Int, color: String) = TextView(this).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(Color.parseColor(color))
+        if (size >= 20) typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun addFold(root: LinearLayout, title: String, content: LinearLayout) {
+        val toggle = Button(this).apply {
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+            background = roundedBg("#E6EEE6", 12)
+            setTextColor(Color.rgb(25, 63, 49))
+        }
+        fun expand(open: Boolean) {
+            toggle.text = if (open) "$title   −" else "$title   +"
+            content.visibility = if (open) View.VISIBLE else View.GONE
+            toggle.contentDescription = "$title, " + if (open) "expanded" else "collapsed"
+        }
+        toggle.setOnClickListener { expand(content.visibility != View.VISIBLE) }
+        expand(false)
+        root.addView(toggle, sectionParams())
+        root.addView(content)
     }
 
     private fun buildWakeNameCard(): View {
@@ -220,7 +217,7 @@ class MainActivity : Activity() {
         }
 
         val header = TextView(this).apply {
-            text = "✨ Wake Name (Like \"Hey Siri\")"
+            text = "What should I listen for?"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -294,7 +291,7 @@ class MainActivity : Activity() {
             .ifBlank { "Nova" }
         prefs.assistantName = clean
         etWakeName.setText(clean)
-        tvSubtitle.text = "Say \"Hey $clean\" or \"Hey BolKar\" anytime — zero taps"
+        refreshStates()
         if (FloatingOrbService.isRunning) {
             val intent = Intent(this, FloatingOrbService::class.java).apply {
                 action = FloatingOrbService.ACTION_REFRESH_WAKE_NAME
@@ -319,7 +316,7 @@ class MainActivity : Activity() {
         }
 
         val cardTitle = TextView(this).apply {
-            text = "LLM API"
+            text = "AI connection"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             typeface = Typeface.DEFAULT_BOLD
@@ -544,7 +541,7 @@ class MainActivity : Activity() {
         permissionsContainer.removeAllViews()
         if (hasOverlay && hasA11y && hasMic && hasContacts && hasCall && hasAnswerCalls && hasPhoneState && hasSms) {
             val readyText = TextView(this).apply {
-                text = "✓ Always-On \"Hey ${prefs.assistantName}\" Active • Zero clicks needed"
+                text = "All requested permissions are enabled."
                 setTextColor(Color.parseColor("#34D399"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
@@ -555,7 +552,7 @@ class MainActivity : Activity() {
         } else {
             if (!hasOverlay) {
                 permissionsContainer.addView(
-                    makeGrantButton("Grant Floating Overlay Permission") {
+                    makeGrantButton("Show the floating button") {
                         startActivity(
                             Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -567,14 +564,14 @@ class MainActivity : Activity() {
             }
             if (!hasA11y) {
                 permissionsContainer.addView(
-                    makeGrantButton("Enable Accessibility Auto-Reader") {
+                    makeGrantButton("Allow screen assistance") {
                         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }
                 )
             }
             if (!hasMic || !hasContacts || !hasCall || !hasAnswerCalls || !hasPhoneState || !hasSms) {
                 permissionsContainer.addView(
-                    makeGrantButton("Allow Mic, Calls, Contacts & Phone State") {
+                    makeGrantButton("Manage voice, contact and phone access") {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                             val perms = mutableListOf(
                                 Manifest.permission.RECORD_AUDIO,
@@ -594,17 +591,20 @@ class MainActivity : Activity() {
         }
 
         if (FloatingOrbService.isRunning) {
-            btnToggleOrb.text = "Stop Co-Pilot"
-            btnToggleOrb.background = roundedBg("#DC2626", 12)
+            tvSubtitle.text = "Say “Hey ${prefs.assistantName}” or tap the floating button."
+            btnToggleOrb.text = "Pause assistant"
+            btnToggleOrb.background = roundedBg("#DBECDD", 12)
         } else {
-            btnToggleOrb.text = "Start Voice Co-Pilot"
-            btnToggleOrb.background = roundedBg("#4F46E5", 12)
+            tvSubtitle.text = "Try asking me to set a timer or help with a form."
+            btnToggleOrb.text = "Start assistant"
+            btnToggleOrb.background = roundedBg("#CAEDB9", 12)
         }
     }
 
     private fun makeGrantButton(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
-            text = "⚠️ $label"
+            text = label
+            isAllCaps = false
             setTextColor(Color.parseColor("#FDE68A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             background = roundedBg("#422006", 10, "#B45309", 1)
@@ -635,9 +635,23 @@ class MainActivity : Activity() {
                 )
                 return
             }
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
+                return
+            }
             prefs.alwaysOnWakeWord = true
             startFloatingOrb(autoStartVoice = false)
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 202 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
+            Settings.canDrawOverlays(this) && !FloatingOrbService.isRunning) {
+            prefs.alwaysOnWakeWord = true
+            startFloatingOrb(autoStartVoice = false)
+        }
+        refreshStates()
     }
 
     private fun startFloatingOrb(autoStartVoice: Boolean) {
