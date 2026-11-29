@@ -25,7 +25,8 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
 
     private enum class SandboxTab(val title: String) {
         FORM("Clinic Form"),
-        UPI("UPI Transfer")
+        UPI("UPI Transfer"),
+        GUIDED("Guided demos")
     }
 
     private var activeTab = SandboxTab.FORM
@@ -128,7 +129,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         topRow.addView(btnBack)
         topRow.addView(tvTitle)
 
-        // Two Clean Tabs
+        // Scenario tabs
         val tabRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, dp(12))
@@ -142,7 +143,7 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
                 typeface = Typeface.DEFAULT_BOLD
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (tab == SandboxTab.FORM) rightMargin = dp(8)
+                    if (tab != SandboxTab.GUIDED) rightMargin = dp(8)
                 }
                 setOnClickListener { switchToTab(tab) }
             }
@@ -182,7 +183,67 @@ class DemoSandboxActivity : Activity(), BolKarAccessibilityService.InAppSandboxB
         when (tab) {
             SandboxTab.FORM -> buildFormScenario()
             SandboxTab.UPI -> buildUpiScenario()
+            SandboxTab.GUIDED -> buildGuidedScenarios()
         }
+    }
+
+    private fun buildGuidedScenarios() {
+        val intro = TextView(this).apply {
+            text = "Try the safety-critical flows that BolKar should handle conversationally. Each card explains what to say and what the assistant should do."
+            setTextColor(Color.parseColor("#3D584B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(4), dp(4), dp(4), dp(14))
+        }
+        contentContainer.addView(intro)
+
+        guidedCard("Two matching contacts", "Say: ‘Message Rahul’. BolKar must show Rahul Sharma and Rahul Verma, then wait for your choice.") {
+            switchToTab(SandboxTab.UPI)
+            Toast.makeText(this, "Try ‘message Rahul’ from the orb", Toast.LENGTH_LONG).show()
+        }
+        guidedCard("Missing and invalid form fields", "Say: ‘Fill my clinic form’. Leave Age or Pincode blank, or enter an invalid value, and BolKar should explain what is needed.") {
+            switchToTab(SandboxTab.FORM)
+            Toast.makeText(this, "Try ‘fill my clinic form’ from the orb", Toast.LENGTH_LONG).show()
+        }
+        guidedCard("Message preview", "Before sending, BolKar should read the recipient and exact message, then wait for Send or Confirm.") {
+            Toast.makeText(this, "Try ‘send a WhatsApp message to Rahul’", Toast.LENGTH_LONG).show()
+        }
+        guidedCard("Suspicious UPI request", "A request to enter a PIN to receive money must be blocked with a clear scam warning.") {
+            switchToTab(SandboxTab.UPI)
+            Toast.makeText(this, "Try ‘send ₹250 to Rahul’ and observe the PIN handoff", Toast.LENGTH_LONG).show()
+        }
+        guidedCard("Hindi screen explanation", "Say: ‘Hindi mein bolo’ or ‘screen samjhao’. Fixed system prompts should follow the selected language.") {
+            Toast.makeText(this, "Switch language in Settings, then try the orb", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun guidedCard(title: String, description: String, onClick: () -> Unit) {
+        val card = makeCard()
+        val heading = TextView(this).apply {
+            text = title
+            setTextColor(Color.rgb(22, 61, 52))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val body = TextView(this).apply {
+            text = description
+            setTextColor(Color.parseColor("#52665B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        val tryButton = Button(this).apply {
+            text = "Try this scenario"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = roundedBg("#21624F", 10)
+            setOnClickListener { onClick() }
+        }
+        card.addView(heading)
+        card.addView(body)
+        card.addView(tryButton)
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(12)
+        card.layoutParams = lp
+        contentContainer.addView(card)
     }
 
     private fun buildFormScenario() {

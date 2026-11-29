@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -248,6 +250,9 @@ class MainActivity : Activity() {
         background = roundedBg("#FFFFFF", 16, "#D8E1D9", 1)
         setPadding(dp(16), dp(14), dp(16), dp(14))
         addView(label("BolKar reads the active screen only while you ask it to help. PINs, passwords, OTPs, CVVs, and card numbers are kept out of the assistant flow.", 14, "#385848"))
+        addView(label("Developer timing · ${prefs.latencySummary()}", 12, "#5C7567").apply {
+            setPadding(0, dp(10), 0, 0)
+        })
         addView(Button(this@MainActivity).apply {
             text = "Clear local activity"
             isAllCaps = false
@@ -624,33 +629,28 @@ class MainActivity : Activity() {
                     }
                 )
             }
-            if (!hasMic || !hasContacts || !hasCall || !hasAnswerCalls || !hasPhoneState || !hasSms) {
-                permissionsContainer.addView(
-                    makeGrantButton("Manage voice, contact and phone access") {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            val perms = mutableListOf(
-                                Manifest.permission.RECORD_AUDIO,
-                                Manifest.permission.READ_CONTACTS,
-                                Manifest.permission.CALL_PHONE,
-                                Manifest.permission.READ_PHONE_STATE,
-                                Manifest.permission.SEND_SMS
-                            )
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
-                            }
-                            requestPermissions(perms.toTypedArray(), 201)
-                        }
-                    }
-                )
-            }
+            if (!hasMic) permissionsContainer.addView(makeGrantButton("Allow microphone for voice commands") {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 202)
+            })
+            if (!hasContacts) permissionsContainer.addView(makeGrantButton("Allow contacts when calling or messaging") {
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 203)
+            })
+            if (!hasCall || !hasPhoneState || !hasAnswerCalls) permissionsContainer.addView(makeGrantButton("Allow phone access when you ask to call") {
+                val perms = mutableListOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
+                requestPermissions(perms.toTypedArray(), 204)
+            })
+            if (!hasSms) permissionsContainer.addView(makeGrantButton("Allow SMS only when sending a text") {
+                requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 205)
+            })
         }
 
         if (FloatingOrbService.isRunning) {
-            tvSubtitle.text = "Say “Hey ${prefs.assistantName}” or tap the floating button."
+            tvSubtitle.text = "${connectionLabel()} · Say “Hey ${prefs.assistantName}” or tap the floating button."
             btnToggleOrb.text = "Pause assistant"
             btnToggleOrb.background = roundedBg("#DBECDD", 12)
         } else {
-            tvSubtitle.text = "Try asking me to set a timer or help with a form."
+            tvSubtitle.text = "${connectionLabel()} · Try asking me to set a timer or help with a form."
             btnToggleOrb.text = "Start assistant"
             btnToggleOrb.background = roundedBg("#CAEDB9", 12)
         }
@@ -660,6 +660,18 @@ class MainActivity : Activity() {
     private fun updateLanguageButton() {
         if (!::btnLanguage.isInitialized) return
         btnLanguage.text = if (prefs.voiceLanguageCode.startsWith("hi")) "भाषा · हिन्दी" else "Language · English"
+    }
+
+    private fun connectionLabel(): String {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val network = manager.activeNetwork
+        val online = network != null && manager.getNetworkCapabilities(network)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        return when {
+            !online -> "Offline mode"
+            prefs.getApiKey().isBlank() -> "On-device mode"
+            else -> "Connected"
+        }
     }
 
     private fun makeGrantButton(label: String, onClick: () -> Unit): Button {

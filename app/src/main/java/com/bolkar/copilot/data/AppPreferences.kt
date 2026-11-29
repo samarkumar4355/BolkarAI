@@ -37,6 +37,7 @@ enum class LlmProvider(
 }
 
 class AppPreferences(context: Context) {
+    private val secure = SecureStore(context)
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bolkar_copilot_prefs", Context.MODE_PRIVATE)
@@ -55,11 +56,11 @@ class AppPreferences(context: Context) {
         }
 
     fun getApiKey(provider: LlmProvider = selectedProvider): String {
-        return prefs.getString("api_key_${provider.name}", "")?.trim() ?: ""
+        return secure.get("api_key_${provider.name}", prefs.getString("api_key_${provider.name}", "") ?: "").trim()
     }
 
     fun setApiKey(provider: LlmProvider, apiKey: String) {
-        prefs.edit().putString("api_key_${provider.name}", apiKey.trim()).apply()
+        secure.put("api_key_${provider.name}", apiKey.trim())
     }
 
     fun getModelId(provider: LlmProvider = selectedProvider): String {
@@ -115,41 +116,49 @@ class AppPreferences(context: Context) {
 
     fun getProfileVault(): UserProfileVault {
         return UserProfileVault(
-            fullName = prefs.getString("vault_full_name", "Aarav Sharma") ?: "Aarav Sharma",
-            age = prefs.getString("vault_age", "28") ?: "28",
-            gender = prefs.getString("vault_gender", "Male") ?: "Male",
-            phone = prefs.getString("vault_phone", "9876543210") ?: "9876543210",
-            email = prefs.getString("vault_email", "aarav.sharma@gmail.com") ?: "aarav.sharma@gmail.com",
-            streetAddress = prefs.getString("vault_street", "House 42, Indirapuram, Sector 12")
-                ?: "House 42, Indirapuram, Sector 12",
-            landmark = prefs.getString("vault_landmark", "Near Shipra Mall") ?: "Near Shipra Mall",
-            city = prefs.getString("vault_city", "Ghaziabad") ?: "Ghaziabad",
-            pincode = prefs.getString("vault_pincode", "201014") ?: "201014"
+            fullName = secure.get("vault_full_name", prefs.getString("vault_full_name", "Aarav Sharma") ?: "Aarav Sharma"),
+            age = secure.get("vault_age", prefs.getString("vault_age", "28") ?: "28"),
+            gender = secure.get("vault_gender", prefs.getString("vault_gender", "Male") ?: "Male"),
+            phone = secure.get("vault_phone", prefs.getString("vault_phone", "9876543210") ?: "9876543210"),
+            email = secure.get("vault_email", prefs.getString("vault_email", "aarav.sharma@gmail.com") ?: "aarav.sharma@gmail.com"),
+            streetAddress = secure.get("vault_street", prefs.getString("vault_street", "House 42, Indirapuram, Sector 12")
+                ?: "House 42, Indirapuram, Sector 12"),
+            landmark = secure.get("vault_landmark", prefs.getString("vault_landmark", "Near Shipra Mall") ?: "Near Shipra Mall"),
+            city = secure.get("vault_city", prefs.getString("vault_city", "Ghaziabad") ?: "Ghaziabad"),
+            pincode = secure.get("vault_pincode", prefs.getString("vault_pincode", "201014") ?: "201014")
         )
     }
 
     fun saveProfileVault(vault: UserProfileVault) {
-        prefs.edit()
-            .putString("vault_full_name", vault.fullName.trim())
-            .putString("vault_age", vault.age.trim())
-            .putString("vault_gender", vault.gender.trim())
-            .putString("vault_phone", vault.phone.trim())
-            .putString("vault_email", vault.email.trim())
-            .putString("vault_street", vault.streetAddress.trim())
-            .putString("vault_landmark", vault.landmark.trim())
-            .putString("vault_city", vault.city.trim())
-            .putString("vault_pincode", vault.pincode.trim())
-            .apply()
+        secure.put("vault_full_name", vault.fullName.trim())
+        secure.put("vault_age", vault.age.trim())
+        secure.put("vault_gender", vault.gender.trim())
+        secure.put("vault_phone", vault.phone.trim())
+        secure.put("vault_email", vault.email.trim())
+        secure.put("vault_street", vault.streetAddress.trim())
+        secure.put("vault_landmark", vault.landmark.trim())
+        secure.put("vault_city", vault.city.trim())
+        secure.put("vault_pincode", vault.pincode.trim())
     }
 
     fun addTaskHistory(entry: String) {
-        val current = prefs.getStringSet("task_history", emptySet()).orEmpty().toMutableSet()
+        val current = secure.get("task_history", "").split("\n").filter { it.isNotBlank() }.toMutableSet()
         current.add("${System.currentTimeMillis()}|${entry.take(180)}")
-        prefs.edit().putStringSet("task_history", current.toList().takeLast(30).toSet()).apply()
+        secure.put("task_history", current.toList().takeLast(30).joinToString("\n"))
     }
 
-    fun getTaskHistory(): List<String> = prefs.getStringSet("task_history", emptySet()).orEmpty()
+    fun getTaskHistory(): List<String> = secure.get("task_history", "").split("\n").filter { it.isNotBlank() }
         .sortedByDescending { it.substringBefore('|').toLongOrNull() ?: 0L }
 
-    fun clearTaskHistory() = prefs.edit().remove("task_history").apply()
+    fun clearTaskHistory() = secure.remove("task_history")
+
+    fun recordLatency(stage: String, durationMs: Long) {
+        prefs.edit().putLong("latency_${stage}", durationMs).apply()
+    }
+
+    fun latencySummary(): String = listOf("speech", "local", "ai_request", "action", "tts")
+        .mapNotNull { stage ->
+            val value = prefs.getLong("latency_${stage}", -1L)
+            if (value >= 0) "${stage} ${value}ms" else null
+        }.joinToString(" · ").ifBlank { "No timing samples yet" }
 }

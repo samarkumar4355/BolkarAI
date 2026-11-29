@@ -31,11 +31,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.bolkar.copilot.ai.AiReasoningEngine
 import com.bolkar.copilot.data.AppPreferences
+import com.bolkar.copilot.data.ConversationSessionStore
 import com.bolkar.copilot.device.ContactMatch
 import com.bolkar.copilot.device.DeviceActionController
 import com.bolkar.copilot.model.ActionType
 import com.bolkar.copilot.model.AgentAction
 import com.bolkar.copilot.model.ScreenSnapshot
+import com.bolkar.copilot.model.ConversationSession
 import com.bolkar.copilot.ui.MainActivity
 import com.bolkar.copilot.voice.VoiceDialogueManager
 import com.bolkar.copilot.voice.WakeWordHelper
@@ -80,6 +82,8 @@ class FloatingOrbService : Service(),
     private lateinit var voiceManager: VoiceDialogueManager
     private lateinit var deviceController: DeviceActionController
     private lateinit var telephonyManager: TelephonyManager
+    private lateinit var sessionStore: ConversationSessionStore
+    private var session = ConversationSession()
 
     private var rootContainer: LinearLayout? = null
     private lateinit var orbPillLayout: LinearLayout
@@ -90,6 +94,8 @@ class FloatingOrbService : Service(),
     private lateinit var tvLiveStatus: TextView
     private lateinit var tvHeardText: TextView
     private lateinit var tvConfirmationText: TextView
+    private lateinit var actionControls: LinearLayout
+    private lateinit var contactChoices: LinearLayout
 
     private var isInActiveCommandMode = false
     private var isPinSafePaused = false
@@ -120,6 +126,8 @@ class FloatingOrbService : Service(),
         aiEngine = AiReasoningEngine(prefs)
         voiceManager = VoiceDialogueManager(this, this)
         deviceController = DeviceActionController(this)
+        sessionStore = ConversationSessionStore(this)
+        session = sessionStore.load() ?: ConversationSession()
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         BolKarAccessibilityService.screenStateListener = this
 
@@ -477,9 +485,39 @@ class FloatingOrbService : Service(),
             visibility = View.GONE
         }
 
+        actionControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
+        }
+        fun control(label: String, action: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            setTextColor(Color.parseColor("#D7F5D3"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            background = roundedBg(Color.parseColor("#245D4B"), 18)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { action() }
+            layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) }
+        }
+        actionControls.addView(control("Confirm") { processSpokenUtterance("yes") })
+        actionControls.addView(control("Cancel") { processSpokenUtterance("cancel") })
+        actionControls.addView(control("Change") { processSpokenUtterance("change") })
+        actionControls.addView(control("Repeat") {
+            recentTurns.lastOrNull()?.second?.let { voiceManager.speak(it, expectFollowUp = true) }
+        })
+        actionControls.addView(control("Stop") { processSpokenUtterance("stop") })
+        contactChoices = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(0, dp(6), 0, 0)
+        }
+
         minimalStatusBubble.addView(topRow)
         minimalStatusBubble.addView(tvHeardText)
         minimalStatusBubble.addView(tvConfirmationText)
+        minimalStatusBubble.addView(actionControls)
+        minimalStatusBubble.addView(contactChoices)
 
         container.addView(pillRow)
         container.addView(minimalStatusBubble)
@@ -574,6 +612,8 @@ class FloatingOrbService : Service(),
         pendingConfirmationAction = null
         pendingContactChoice = null
         pendingExternalAction = null
+        contactChoices.visibility = View.GONE
+        sessionStore.clear()
         voiceManager.cancelListening()
         voiceManager.stopSpeaking()
         minimalStatusBubble.visibility = View.GONE
@@ -606,6 +646,12 @@ class FloatingOrbService : Service(),
         tvLiveStatus.text = status
         tvConfirmationText.visibility = View.VISIBLE
         tvConfirmationText.text = message
+        actionControls.visibility = if (expectFollowUp) View.VISIBLE else View.GONE
+        session = session.copy(
+            lastQuestion = if (expectFollowUp) message else session.lastQuestion,
+            updatedAt = System.currentTimeMillis()
+        )
+        sessionStore.save(session)
         if (recentTurns.size >= 8) recentTurns.removeFirst()
         recentTurns.addLast(tvHeardText.text.toString().trim('"') to message)
         if (!expectFollowUp) {
@@ -633,6 +679,13 @@ class FloatingOrbService : Service(),
         tvHeardText.text = "\"$effectiveCommand\""
         val lower = effectiveCommand.lowercase(Locale.ROOT)
 
+        if (lower == "change" || lower == "change it" || lower == "edit") {
+            pendingExternalAction = null
+            pendingConfirmationAction = null
+            showAndSpeak("Change details", "Tell me what you would like to change.", expectFollowUp = true)
+            return
+        }
+
         // 1. Voice Stop / Cancel
         if (lower == "stop" || lower == "cancel" || lower == "close" || lower == "exit" || lower == "no" || lower == "never mind") {
             pendingConfirmationAction = null
@@ -656,11 +709,25 @@ class FloatingOrbService : Service(),
             return
         }
 
+        if ((pendingExternalAction != null || pendingConfirmationAction != null) &&
+            session.screenSignature.isNotBlank()
+        ) {
+            val currentScreen = BolKarAccessibilityService.captureCurrentScreen()
+            if (currentScreen.signature() != session.screenSignature) {
+                pendingExternalAction = null
+                pendingConfirmationAction = null
+                sessionStore.clear()
+                showAndSpeak("Screen changed", "This screen changed, so I stopped. Would you like me to review it again?", expectFollowUp = true)
+                return
+            }
+        }
+
         // 3. Voice Confirmation ("Yes", "Confirm", "Submit", "OK")
         if (pendingExternalAction != null && lower in setOf("yes", "confirm", "okay", "ok", "send", "call", "proceed")) {
             val action = pendingExternalAction
             pendingExternalAction = null
             action?.invoke()
+            sessionStore.clear()
             return
         }
         if (pendingConfirmationAction != null &&
@@ -672,6 +739,7 @@ class FloatingOrbService : Service(),
             pendingConfirmationAction = null
             val applied = BolKarAccessibilityService.executeAgentActions(listOf(action)) == 1
             val reply = if (applied) "I tapped ${action.targetLabel}." else "I couldn’t tap ${action.targetLabel}. Is it still on your screen?"
+            sessionStore.clear()
             showAndSpeak(if (applied) "Confirmed" else "Check screen", reply, expectFollowUp = !applied)
             return
         }
@@ -683,6 +751,21 @@ class FloatingOrbService : Service(),
 
         val snapshot = BolKarAccessibilityService.captureCurrentScreen()
         latestAutoSnapshot = snapshot
+        session = session.copy(
+            taskType = when {
+                lower.contains("pay") || lower.contains("upi") -> "payment"
+                lower.contains("message") || lower.contains("whatsapp") || lower.contains("sms") -> "message"
+                lower.contains("form") || snapshot.nodes.any { it.isEditable } -> "form"
+                else -> session.taskType
+            },
+            packageName = snapshot.packageName,
+            formFields = snapshot.nodes
+                .filter { it.isEditable && it.text.isNotBlank() }
+                .associate { (it.bestLabel().ifBlank { it.viewId }) to it.text },
+            screenSignature = snapshot.signature(),
+            updatedAt = System.currentTimeMillis()
+        )
+        sessionStore.save(session)
 
         serviceScope.launch {
             val decision = aiEngine.analyzeAndDecide(effectiveCommand, snapshot)
@@ -871,8 +954,33 @@ class FloatingOrbService : Service(),
                     "I found a few matches: $names. Which one did you mean?",
                     expectFollowUp = true
                 )
+                showContactChoiceButtons(top)
             }
         }
+    }
+
+    private fun showContactChoiceButtons(candidates: List<ContactMatch>) {
+        contactChoices.removeAllViews()
+        candidates.forEachIndexed { index, contact ->
+            val button = TextView(this).apply {
+                text = "${index + 1}. ${contact.displayName}\n•••• ${contact.phoneNumber.takeLast(4)} · ${contact.source}"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                gravity = Gravity.CENTER
+                background = roundedBg(Color.parseColor("#245D4B"), 12)
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                setOnClickListener {
+                    pendingContactChoice?.let { pending ->
+                        pendingContactChoice = null
+                        contactChoices.visibility = View.GONE
+                        prepareContactAction(pending.actionType, contact, pending.messageText)
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(4) }
+            }
+            contactChoices.addView(button)
+        }
+        contactChoices.visibility = View.VISIBLE
     }
 
     private fun prepareContactAction(type: ActionType, contact: ContactMatch, messageText: String) {
@@ -883,8 +991,20 @@ class FloatingOrbService : Service(),
             else -> "continue"
         }
         pendingExternalAction = { executeResolvedContactAction(type, contact, messageText) }
-        val detail = if (messageText.isBlank()) "" else " Message: \"$messageText\"."
-        showAndSpeak("Ready to act", "I found ${contact.displayName}. Shall I $verb?$detail", expectFollowUp = true)
+        session = session.copy(
+            contactName = contact.displayName,
+            lastAction = "${verb} ${contact.displayName}",
+            pendingConfirmation = verb,
+            updatedAt = System.currentTimeMillis()
+        )
+        sessionStore.save(session)
+        val detail = if (messageText.isBlank()) "" else "\nMessage: \"$messageText\""
+        val preview = when (type) {
+            ActionType.WHATSAPP_SEND, ActionType.SMS_SEND ->
+                "To: ${contact.displayName}$detail\n\nShall I $verb?"
+            else -> "I found ${contact.displayName}. Shall I $verb?"
+        }
+        showAndSpeak("Review before action", preview, expectFollowUp = true)
     }
 
     private fun resolveContactDisambiguation(spoken: String, candidates: List<ContactMatch>): ContactMatch? {

@@ -35,6 +35,11 @@ data class ScreenSnapshot(
     val nodes: List<UiNodeElement>,
     val timestampMs: Long = System.currentTimeMillis()
 ) {
+    fun signature(): String = buildString {
+        append(packageName).append('|').append(activityName).append('|')
+        nodes.filter { it.isEditable || it.isClickable || it.text.isNotBlank() }
+            .take(80).forEach { append(it.index).append(':').append(it.bestLabel()).append(':').append(it.text).append(';') }
+    }.hashCode().toUInt().toString(16)
     fun toCompactPromptString(): String {
         val sb = StringBuilder()
         sb.appendLine("Active App Package: $packageName")

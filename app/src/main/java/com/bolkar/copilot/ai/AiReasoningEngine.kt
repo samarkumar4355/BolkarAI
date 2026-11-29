@@ -205,7 +205,9 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         // Common form, payment, correction, and safety turns are deterministic on-device
         // operations. Resolve them before any network call so the reply feels immediate.
         if (shouldUseLocalFirst(userUtterance, screen)) {
+            val localStarted = System.currentTimeMillis()
             val local = evaluateWithLocalEnglishEngine(userUtterance, screen)
+            prefs.recordLatency("local", System.currentTimeMillis() - localStarted)
             recordHistory(userUtterance, local.spokenResponse)
             return@withContext local
         }
@@ -220,10 +222,12 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             try {
                 val systemPrompt = buildSystemPrompt()
                 val userPrompt = buildTurnPrompt(userUtterance, screen)
+                val networkStarted = System.currentTimeMillis()
                 val rawJson = when (provider) {
                     LlmProvider.GEMINI -> callGeminiApi(baseUrl, modelId, apiKey, systemPrompt, userPrompt, jsonMode = true)
                     else -> callOpenAiCompatibleApi(baseUrl, modelId, apiKey, systemPrompt, userPrompt, jsonMode = true)
                 }
+                prefs.recordLatency("ai_request", System.currentTimeMillis() - networkStarted)
                 val parsed = parseLlmDecisionJson(rawJson, screen, "${provider.displayName} ($modelId)")
                 recordHistory(userUtterance, parsed.spokenResponse)
                 return@withContext parsed
@@ -1054,6 +1058,26 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         val correction = Regex("(?i)(?:no|nahi|nahin|actually|गलत|नहीं)[, ]+(?:i meant|mera matlab|मेरा मतलब)?[ ]*(.+)")
             .find(utterance)?.groupValues?.getOrNull(1)?.trim()
         val extracted = extractFormFieldsFromSpeech(correction ?: normalizedUtterance)
+        val requestedAge = extracted["age"]?.toIntOrNull()
+        if (requestedAge != null && requestedAge !in 1..120) {
+            return AgentDecision(
+                intentType = "INVALID_FIELD",
+                actions = emptyList(),
+                spokenResponse = localized("Your age should be between 1 and 120. What age should I use?", "उम्र 1 से 120 के बीच होनी चाहिए। कौन सी उम्र भरूँ?"),
+                expectFollowUp = true,
+                providerUsed = "On-device validation"
+            )
+        }
+        val requestedPin = extracted["pincode"]
+        if (requestedPin != null && !requestedPin.matches(Regex("[1-9][0-9]{5}"))) {
+            return AgentDecision(
+                intentType = "INVALID_FIELD",
+                actions = emptyList(),
+                spokenResponse = localized("That postal code should be six digits. What postal code should I use?", "पिनकोड छह अंकों का होना चाहिए। कौन सा पिनकोड भरूँ?"),
+                expectFollowUp = true,
+                providerUsed = "On-device validation"
+            )
+        }
         val fillActions = mutableListOf<AgentAction>()
         val filledNodeIndices = mutableSetOf<Int>()
 

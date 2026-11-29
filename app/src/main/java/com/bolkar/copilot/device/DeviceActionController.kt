@@ -25,7 +25,9 @@ import java.util.Locale
 
 data class ContactMatch(
     val displayName: String,
-    val phoneNumber: String
+    val phoneNumber: String,
+    val photoUri: String? = null,
+    val source: String = "Phone contacts"
 )
 
 class DeviceActionController(private val context: Context) {
