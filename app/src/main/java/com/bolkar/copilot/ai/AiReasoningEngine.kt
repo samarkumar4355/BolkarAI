@@ -202,6 +202,14 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             return@withContext direct
         }
 
+        // Common form, payment, correction, and safety turns are deterministic on-device
+        // operations. Resolve them before any network call so the reply feels immediate.
+        if (shouldUseLocalFirst(userUtterance, screen)) {
+            val local = evaluateWithLocalEnglishEngine(userUtterance, screen)
+            recordHistory(userUtterance, local.spokenResponse)
+            return@withContext local
+        }
+
         val provider = prefs.selectedProvider
         val apiKey = prefs.getApiKey(provider)
         val modelId = prefs.getModelId(provider)
@@ -228,6 +236,13 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         val decision = evaluateWithLocalEnglishEngine(userUtterance, screen)
         recordHistory(userUtterance, decision.spokenResponse)
         decision
+    }
+
+    private fun shouldUseLocalFirst(utterance: String, screen: ScreenSnapshot): Boolean {
+        val lower = normalizeIndianSpeech(utterance).lowercase(Locale.ROOT)
+        return screen.nodes.any { it.isEditable } ||
+            lower.contains(Regex("(?i)\\b(fill|form|pay|upi|rupee|send money|receive money|age|city|name|address)\\b")) ||
+            lower.contains(Regex("नाम|उम्र|शहर|पिनकोड|भुगतान|पैसे|फ़ॉर्म"))
     }
 
     private fun recordHistory(userText: String, agentReply: String) {

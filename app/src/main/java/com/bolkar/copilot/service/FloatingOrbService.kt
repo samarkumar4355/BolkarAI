@@ -98,6 +98,7 @@ class FloatingOrbService : Service(),
     private var partialWakeFlashed = false
     private var pendingConfirmationAction: AgentAction? = null
     private var pendingContactChoice: PendingContactChoice? = null
+    private var pendingExternalAction: (() -> Unit)? = null
     private var latestAutoSnapshot: ScreenSnapshot? = null
     private val recentTurns = ArrayDeque<Pair<String, String>>()
 
@@ -572,6 +573,7 @@ class FloatingOrbService : Service(),
         partialWakeFlashed = false
         pendingConfirmationAction = null
         pendingContactChoice = null
+        pendingExternalAction = null
         voiceManager.cancelListening()
         voiceManager.stopSpeaking()
         minimalStatusBubble.visibility = View.GONE
@@ -635,6 +637,7 @@ class FloatingOrbService : Service(),
         if (lower == "stop" || lower == "cancel" || lower == "close" || lower == "exit" || lower == "no" || lower == "never mind") {
             pendingConfirmationAction = null
             pendingContactChoice = null
+            pendingExternalAction = null
             showAndSpeak("Cancelled", "Okay, I’ll leave it there.", expectFollowUp = false)
             aiEngine.resetConversation()
             return
@@ -646,7 +649,7 @@ class FloatingOrbService : Service(),
             pendingContactChoice = null
             val chosen = resolveContactDisambiguation(effectiveCommand, contactChoice.candidates)
             if (chosen != null) {
-                executeResolvedContactAction(contactChoice.actionType, chosen, contactChoice.messageText)
+                prepareContactAction(contactChoice.actionType, chosen, contactChoice.messageText)
             } else {
                 showAndSpeak("Contact not matched", "Which contact did you mean? Try saying their full name.", expectFollowUp = true)
             }
@@ -654,6 +657,12 @@ class FloatingOrbService : Service(),
         }
 
         // 3. Voice Confirmation ("Yes", "Confirm", "Submit", "OK")
+        if (pendingExternalAction != null && lower in setOf("yes", "confirm", "okay", "ok", "send", "call", "proceed")) {
+            val action = pendingExternalAction
+            pendingExternalAction = null
+            action?.invoke()
+            return
+        }
         if (pendingConfirmationAction != null &&
             (lower == "yes" || lower == "confirm" || lower == "submit" || lower == "ok" ||
                 lower == "okay" || lower == "proceed" || lower == "go ahead" ||
@@ -847,7 +856,7 @@ class FloatingOrbService : Service(),
                 )
             }
             matches.size == 1 -> {
-                executeResolvedContactAction(action.type, matches.first(), action.textToFill)
+                prepareContactAction(action.type, matches.first(), action.textToFill)
             }
             else -> {
                 val top = matches.take(3)
@@ -864,6 +873,18 @@ class FloatingOrbService : Service(),
                 )
             }
         }
+    }
+
+    private fun prepareContactAction(type: ActionType, contact: ContactMatch, messageText: String) {
+        val verb = when (type) {
+            ActionType.CALL_CONTACT -> "call"
+            ActionType.WHATSAPP_SEND -> "send this WhatsApp message"
+            ActionType.SMS_SEND -> "send this SMS"
+            else -> "continue"
+        }
+        pendingExternalAction = { executeResolvedContactAction(type, contact, messageText) }
+        val detail = if (messageText.isBlank()) "" else " Message: \"$messageText\"."
+        showAndSpeak("Ready to act", "I found ${contact.displayName}. Shall I $verb?$detail", expectFollowUp = true)
     }
 
     private fun resolveContactDisambiguation(spoken: String, candidates: List<ContactMatch>): ContactMatch? {
