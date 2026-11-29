@@ -99,6 +99,7 @@ class FloatingOrbService : Service(),
     private var pendingConfirmationAction: AgentAction? = null
     private var pendingContactChoice: PendingContactChoice? = null
     private var latestAutoSnapshot: ScreenSnapshot? = null
+    private val recentTurns = ArrayDeque<Pair<String, String>>()
 
     private var telephonyCallback: Any? = null
     @Suppress("DEPRECATION")
@@ -603,6 +604,8 @@ class FloatingOrbService : Service(),
         tvLiveStatus.text = status
         tvConfirmationText.visibility = View.VISIBLE
         tvConfirmationText.text = message
+        if (recentTurns.size >= 8) recentTurns.removeFirst()
+        recentTurns.addLast(tvHeardText.text.toString().trim('"') to message)
         if (!expectFollowUp) {
             // Once TTS finishes, onSpeakingFinished will cleanly collapse bubble & resume standby
             isInActiveCommandMode = false
@@ -633,6 +636,7 @@ class FloatingOrbService : Service(),
             pendingConfirmationAction = null
             pendingContactChoice = null
             showAndSpeak("Cancelled", "Okay, I’ll leave it there.", expectFollowUp = false)
+            aiEngine.resetConversation()
             return
         }
 
@@ -1085,6 +1089,8 @@ class FloatingOrbService : Service(),
             tvHeardText.text = ""
             tvConfirmationText.visibility = View.VISIBLE
             tvConfirmationText.text = confirmationMessage
+            if (recentTurns.size >= 8) recentTurns.removeFirst()
+            recentTurns.addLast("Payment" to confirmationMessage)
             updateOrbVisualState("✅", "Paid", "#15803D", "#86EFAC")
             voiceManager.speak(confirmationMessage, expectFollowUp = false)
         }

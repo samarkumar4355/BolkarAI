@@ -18,6 +18,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.bolkar.copilot.service.BolKarAccessibilityService
+import com.bolkar.copilot.data.AppPreferences
 import java.util.Locale
 
 class VoiceDialogueManager(
@@ -65,6 +66,7 @@ class VoiceDialogueManager(
     private var ignoreNextClientError = false
     private var lastMicLockedNotified = false
     private var lastRecognizerActivityMs = 0L
+    private val prefs = AppPreferences(context)
 
     private val restartHotwordRunnable = Runnable {
         isPendingRestart = false
@@ -102,7 +104,7 @@ class VoiceDialogueManager(
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 isTtsReady = true
-                val preferredLocale = Locale("en", "IN")
+                val preferredLocale = Locale.forLanguageTag(prefs.voiceLanguageCode)
                 val res = tts?.setLanguage(preferredLocale)
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     val usRes = tts?.setLanguage(Locale.US)
@@ -269,8 +271,8 @@ class VoiceDialogueManager(
                     RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                     RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                 )
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.voiceLanguageCode)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, prefs.voiceLanguageCode)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)

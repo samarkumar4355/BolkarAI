@@ -93,6 +93,14 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("voice_language_code", "en-IN") ?: "en-IN"
         set(value) = prefs.edit().putString("voice_language_code", value).apply()
 
+    var onboardingComplete: Boolean
+        get() = prefs.getBoolean("onboarding_complete", false)
+        set(value) = prefs.edit().putBoolean("onboarding_complete", value).apply()
+
+    var showConversationPanel: Boolean
+        get() = prefs.getBoolean("show_conversation_panel", true)
+        set(value) = prefs.edit().putBoolean("show_conversation_panel", value).apply()
+
     var preSubmitGuardrailEnabled: Boolean
         get() = prefs.getBoolean("pre_submit_guardrail", true)
         set(value) = prefs.edit().putBoolean("pre_submit_guardrail", value).apply()
@@ -133,4 +141,15 @@ class AppPreferences(context: Context) {
             .putString("vault_pincode", vault.pincode.trim())
             .apply()
     }
+
+    fun addTaskHistory(entry: String) {
+        val current = prefs.getStringSet("task_history", emptySet()).orEmpty().toMutableSet()
+        current.add("${System.currentTimeMillis()}|${entry.take(180)}")
+        prefs.edit().putStringSet("task_history", current.toList().takeLast(30).toSet()).apply()
+    }
+
+    fun getTaskHistory(): List<String> = prefs.getStringSet("task_history", emptySet()).orEmpty()
+        .sortedByDescending { it.substringBefore('|').toLongOrNull() ?: 0L }
+
+    fun clearTaskHistory() = prefs.edit().remove("task_history").apply()
 }

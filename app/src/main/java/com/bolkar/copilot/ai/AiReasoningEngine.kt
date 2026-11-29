@@ -36,6 +36,9 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val conversationHistory = mutableListOf<Pair<String, String>>()
+    private var activeTask: String? = null
+    private var lastFieldValues = mutableMapOf<String, String>()
+    private var lastFieldLabel: String? = null
 
     private val highStakesKeywords = listOf(
         "submit", "pay", "book now", "book", "delete", "confirm payment",
@@ -44,6 +47,9 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
 
     fun resetConversation() {
         conversationHistory.clear()
+        activeTask = null
+        lastFieldValues.clear()
+        lastFieldLabel = null
     }
 
     suspend fun testConnection(): ApiTestResult = withContext(Dispatchers.IO) {
@@ -229,6 +235,13 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         if (conversationHistory.size > 6) {
             conversationHistory.removeAt(0)
         }
+        val kind = when {
+            userText.contains(Regex("(?i)fill|form|name|age|city|address|फ़ॉर्म|नाम|उम्र")) -> "Form"
+            userText.contains(Regex("(?i)pay|upi|rupee|money|भुगतान|पैसे")) -> "Payment"
+            userText.contains(Regex("(?i)message|whatsapp|sms|संदेश")) -> "Message"
+            else -> "Assistant"
+        }
+        prefs.addTaskHistory("$kind · ${agentReply.replace(Regex("\\s+"), " ")}")
     }
 
     /**
@@ -236,12 +249,12 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
      */
     private fun detectDirectOsCommand(utterance: String): AgentDecision? {
         val trimmed = utterance.trim()
-        val lower = trimmed.lowercase(Locale.ROOT)
+        val lower = normalizeIndianSpeech(trimmed).lowercase(Locale.ROOT)
 
         val greeting = lower.trimEnd('.', '!', '?')
         val socialReply = when (greeting) {
             "hi", "hello", "hey there" -> "Hi! What would you like to do?"
-            "help", "what can you do" -> "I can help fill a form, open an app, or set a timer. What would you like to try?"
+            "help", "what can you do" -> localized("I can help fill a form, open an app, or set a timer. What would you like to try?", "मैं फ़ॉर्म भरने, ऐप खोलने या टाइमर लगाने में मदद कर सकता हूँ। आप क्या करना चाहेंगे?")
             "thanks", "thank you" -> "You're welcome."
             else -> null
         }
@@ -646,8 +659,14 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
     }
 
     private fun buildSystemPrompt(): String {
+        val languageInstruction = if (prefs.voiceLanguageCode.startsWith("hi")) {
+            "Reply in simple Hindi or natural Hinglish, matching the language the person uses."
+        } else {
+            "Reply in natural everyday English, using contractions when they sound right."
+        }
         return """
-            You are BolKar, a 100% hands-free English voice OS co-pilot that controls the user's entire Android phone.
+            You are BolKar, a hands-free voice co-pilot that controls the user's Android phone.
+            $languageInstruction
             You can fill forms on any screen, tap buttons, call contacts, send WhatsApp/SMS messages, search Google and read answers aloud, read any screen aloud, open apps, control volume/flashlight/alarms/timers/navigation.
 
             AVAILABLE ACTION TYPES:
@@ -670,7 +689,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             - NAV_BACK / NAV_HOME / NAV_RECENTS / OPEN_NOTIFICATIONS / TAKE_SCREENSHOT
 
             STRICT RULES:
-            1. Speak in everyday English. Answer the person directly. Use contractions when they sound natural. Use the previous turn to understand a correction. Ask one specific question at a time.
+            1. Answer the person directly. Use the previous turn to understand a correction. Ask one specific question at a time.
             2. FORM FILLING: Immediately fill every detail the user spoke into matching INPUT_BOX nodes, then speak a brief confirmation readback of every filled field (e.g. "I've got Priya, age 34. What postal code should I enter?").
             3. HIGH-STAKES BUTTONS: Never click Submit/Pay/Delete in the same turn as filling fields — put it in pendingConfirmationNodeIndex/pendingConfirmationLabel with requiresSafetyConfirmation = true.
 
@@ -892,7 +911,19 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         utterance: String,
         screen: ScreenSnapshot
     ): AgentDecision {
-        val lower = utterance.lowercase(Locale.ROOT).trim()
+        val normalizedUtterance = normalizeIndianSpeech(utterance)
+        val lower = normalizedUtterance.lowercase(Locale.ROOT).trim()
+        if (lower.contains("receive money") || lower.contains("receive payment")) {
+            return AgentDecision(
+                intentType = "SAFETY_WARNING",
+                actions = emptyList(),
+                spokenResponse = localized("Be careful. You never enter a UPI PIN to receive money. I won't continue this payment.", "सावधान रहें। पैसे पाने के लिए कभी UPI PIN नहीं डालना पड़ता। मैं यह भुगतान आगे नहीं बढ़ाऊँगा।"),
+                expectFollowUp = false,
+                providerUsed = "SafetyGuardrail"
+            )
+        }
+        if (lower.contains("fill") || lower.contains("form") || lower.contains("फ़ॉर्म")) activeTask = "form"
+        if (lower.contains("pay") || lower.contains("upi") || lower.contains("भुगतान")) activeTask = "payment"
         val editableNodes = screen.nodes.filter { it.isEditable }
         val clickableNodes = screen.nodes.filter { it.isClickable }
 
@@ -1005,7 +1036,9 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         }
 
         // 4. Universal Voice Form-Filling + Confirmation Readback
-        val extracted = extractFormFieldsFromSpeech(utterance)
+        val correction = Regex("(?i)(?:no|nahi|nahin|actually|गलत|नहीं)[, ]+(?:i meant|mera matlab|मेरा मतलब)?[ ]*(.+)")
+            .find(utterance)?.groupValues?.getOrNull(1)?.trim()
+        val extracted = extractFormFieldsFromSpeech(correction ?: normalizedUtterance)
         val fillActions = mutableListOf<AgentAction>()
         val filledNodeIndices = mutableSetOf<Int>()
 
@@ -1026,6 +1059,18 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             if (!matchedValue.isNullOrBlank()) {
                 fillActions.add(AgentAction(ActionType.FILL_TEXT, node.index, matchedValue, node.bestLabel()))
                 filledNodeIndices.add(node.index)
+                lastFieldLabel = node.bestLabel()
+                lastFieldValues[node.bestLabel()] = matchedValue
+            }
+        }
+
+        if (fillActions.isEmpty() && correction != null && lastFieldLabel != null) {
+            val previous = editableNodes.firstOrNull { it.bestLabel().equals(lastFieldLabel, ignoreCase = true) }
+            val corrected = correction.replace(Regex("[^\\p{L}\\p{N} .@'-]"), "").trim()
+            if (previous != null && corrected.isNotBlank()) {
+                fillActions.add(AgentAction(ActionType.FILL_TEXT, previous.index, corrected, previous.bestLabel()))
+                filledNodeIndices.add(previous.index)
+                lastFieldValues[previous.bestLabel()] = corrected
             }
         }
 
@@ -1055,7 +1100,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                 AgentDecision(
                     intentType = "FORM_FILL_CONFIRM",
                     actions = fillActions,
-                    spokenResponse = "I have $allFilledSummary. What should I enter for $nextField?",
+                    spokenResponse = localized("I have $allFilledSummary. What should I enter for $nextField?", "मेरे पास $allFilledSummary है। $nextField में क्या भरूँ?"),
                     expectFollowUp = true,
                     providerUsed = "On-Device English"
                 )
@@ -1068,7 +1113,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                 AgentDecision(
                     intentType = "FORM_COMPLETE_CONFIRM",
                     actions = fillActions,
-                    spokenResponse = "I have $allFilledSummary. $confirmTail",
+                    spokenResponse = localized("I have $allFilledSummary. $confirmTail", "मेरे पास $allFilledSummary है। $confirmTail"),
                     expectFollowUp = true,
                     requiresSafetyConfirmation = submitBtn != null,
                     pendingConfirmationAction = submitBtn?.let {
@@ -1112,6 +1157,27 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             1 -> items.first()
             else -> items.dropLast(1).joinToString(", ") + " and " + items.last()
         }
+    }
+
+    private fun localized(english: String, hindi: String): String =
+        if (prefs.voiceLanguageCode.startsWith("hi")) hindi else english
+
+    private fun normalizeIndianSpeech(text: String): String {
+        var value = text.trim()
+            .replace("मेरा नाम", "my name", ignoreCase = true)
+            .replace("उम्र", "age", ignoreCase = true)
+            .replace("शहर", "city", ignoreCase = true)
+            .replace("पिनकोड", "pincode", ignoreCase = true)
+            .replace("मेरा मतलब", "I meant", ignoreCase = true)
+            .replace("कर दो", "please do", ignoreCase = true)
+            .replace("भर दो", "fill", ignoreCase = true)
+        val hindiNumbers = mapOf("दो सौ पचास" to "250", "शून्य" to "0", "एक" to "1", "दो" to "2", "तीन" to "3", "चार" to "4", "पाँच" to "5", "छह" to "6", "सात" to "7", "आठ" to "8", "नौ" to "9", "दस" to "10", "पचास" to "50", "सौ" to "100")
+        for ((hindi, english) in hindiNumbers) value = value.replace(hindi, english, ignoreCase = true)
+        value = value.replace(Regex("(?i)\\bmera naam\\b"), "my name")
+            .replace(Regex("(?i)\\bumar\\b"), "age")
+            .replace(Regex("(?i)\\bshehar\\b"), "city")
+            .replace(Regex("(?i)\\bpincode\\b"), "pincode")
+        return value
     }
 
     private fun findHighStakesButton(clickableNodes: List<UiNodeElement>): UiNodeElement? {

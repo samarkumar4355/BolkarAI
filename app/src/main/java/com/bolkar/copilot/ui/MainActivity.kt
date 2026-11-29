@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var permissionsContainer: LinearLayout
     private lateinit var tvSubtitle: TextView
     private lateinit var etWakeName: EditText
+    private lateinit var btnLanguage: Button
 
     private val providerButtons = mutableMapOf<LlmProvider, TextView>()
     private lateinit var etApiKey: EditText
@@ -141,6 +142,17 @@ class MainActivity : Activity() {
             setOnClickListener { toggleFloatingOrbService() }
         }
         hero.addView(btnToggleOrb)
+        btnLanguage = Button(this).apply {
+            isAllCaps = false
+            setTextColor(Color.rgb(221, 242, 220))
+            background = roundedBg("#2D6B57", 12)
+            setOnClickListener {
+                prefs.voiceLanguageCode = if (prefs.voiceLanguageCode.startsWith("hi")) "en-IN" else "hi-IN"
+                updateLanguageButton()
+                Toast.makeText(this@MainActivity, if (prefs.voiceLanguageCode.startsWith("hi")) "Hindi voice selected" else "English voice selected", Toast.LENGTH_SHORT).show()
+            }
+        }
+        hero.addView(btnLanguage, sectionParams())
 
         val practice = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -165,12 +177,14 @@ class MainActivity : Activity() {
         }, sectionParams())
         permissionsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         addFold(root, "App permissions", permissionsContainer)
+        addFold(root, "Recent activity", buildHistoryContent())
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(buildWakeNameCard())
             addView(buildApiCard())
         }
         addFold(root, "Voice and AI settings", settings)
+        addFold(root, "Privacy", buildPrivacyContent())
         scroll.addView(root)
         return scroll
     }
@@ -201,6 +215,47 @@ class MainActivity : Activity() {
         expand(false)
         root.addView(toggle, sectionParams())
         root.addView(content)
+    }
+
+    private fun buildHistoryContent(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(8), 0, 0)
+        val items = prefs.getTaskHistory()
+        if (items.isEmpty()) {
+            addView(label("Your completed tasks will appear here.", 14, "#496359"))
+        } else {
+            items.take(8).forEach { entry ->
+                addView(label(entry.substringAfter('|'), 14, "#284C3E").apply {
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = roundedBg("#FFFFFF", 10, "#D8E1D9", 1)
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+        }
+        addView(Button(this@MainActivity).apply {
+            text = "Clear activity"
+            isAllCaps = false
+            setTextColor(Color.rgb(120, 57, 35))
+            setOnClickListener {
+                prefs.clearTaskHistory()
+                Toast.makeText(this@MainActivity, "Activity cleared", Toast.LENGTH_SHORT).show()
+                refreshStates()
+            }
+        })
+    }
+
+    private fun buildPrivacyContent(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = roundedBg("#FFFFFF", 16, "#D8E1D9", 1)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        addView(label("BolKar reads the active screen only while you ask it to help. PINs, passwords, OTPs, CVVs, and card numbers are kept out of the assistant flow.", 14, "#385848"))
+        addView(Button(this@MainActivity).apply {
+            text = "Clear local activity"
+            isAllCaps = false
+            setOnClickListener {
+                prefs.clearTaskHistory()
+                Toast.makeText(this@MainActivity, "Local activity cleared", Toast.LENGTH_SHORT).show()
+            }
+        })
     }
 
     private fun buildWakeNameCard(): View {
@@ -599,6 +654,12 @@ class MainActivity : Activity() {
             btnToggleOrb.text = "Start assistant"
             btnToggleOrb.background = roundedBg("#CAEDB9", 12)
         }
+        updateLanguageButton()
+    }
+
+    private fun updateLanguageButton() {
+        if (!::btnLanguage.isInitialized) return
+        btnLanguage.text = if (prefs.voiceLanguageCode.startsWith("hi")) "भाषा · हिन्दी" else "Language · English"
     }
 
     private fun makeGrantButton(label: String, onClick: () -> Unit): Button {
