@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -28,6 +29,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.TextView
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -113,6 +115,7 @@ class FloatingOrbService : Service(),
     private var pendingContactChoice: PendingContactChoice? = null
     private var pendingExternalAction: (() -> Unit)? = null
     private var lastUndoAction: AgentAction? = null
+    private var lastFailedRequest: String? = null
     private var latestAutoSnapshot: ScreenSnapshot? = null
     private val recentTurns = ArrayDeque<Pair<String, String>>()
 
@@ -782,6 +785,17 @@ class FloatingOrbService : Service(),
         setWaveformActive(false)
         val lower = effectiveCommand.lowercase(Locale.ROOT)
 
+        if (lower in setOf("try again", "retry", "review again")) {
+            val retry = lastFailedRequest
+            if (retry.isNullOrBlank()) {
+                showAndSpeak("Nothing to retry", "There is no failed action to retry.", expectFollowUp = true)
+            } else {
+                lastFailedRequest = null
+                processSpokenUtterance(retry)
+            }
+            return
+        }
+
         if (lower in setOf("undo", "undo that", "go back", "reverse that")) {
             val undo = lastUndoAction
             if (undo == null) {
@@ -910,6 +924,7 @@ class FloatingOrbService : Service(),
                 val applied = BolKarAccessibilityService.executeAgentActions(decision.actions)
                 if (applied < decision.actions.size) {
                     pendingConfirmationAction = null
+                    lastFailedRequest = effectiveCommand
                     showAndSpeak("Check screen", "I couldn’t finish that step. Can you check what’s on your screen?", expectFollowUp = true)
                     return@launch
                 }
@@ -1101,12 +1116,10 @@ class FloatingOrbService : Service(),
     private fun showContactChoiceButtons(candidates: List<ContactMatch>) {
         contactChoices.removeAllViews()
         candidates.forEachIndexed { index, contact ->
-            val button = TextView(this).apply {
-                text = "${index + 1}. ${contact.displayName}\n•••• ${contact.phoneNumber.takeLast(4)} · ${contact.phoneLabel} · ${contact.source}"
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                gravity = Gravity.CENTER
-                background = roundedBg(Color.parseColor("#245D4B"), 12)
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = roundedBg(Color.parseColor("#F3E8FF"), 14, Color.parseColor("#DDD6FE"), 1)
                 setPadding(dp(8), dp(6), dp(8), dp(6))
                 setOnClickListener {
                     pendingContactChoice?.let { pending ->
@@ -1117,6 +1130,23 @@ class FloatingOrbService : Service(),
                 }
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply { rightMargin = dp(4) }
             }
+            val avatar = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(6) }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageResource(android.R.drawable.sym_def_app_icon)
+                contact.photoUri?.let {
+                    try { setImageURI(Uri.parse(it)) } catch (_: Exception) { }
+                }
+            }
+            val details = TextView(this).apply {
+                text = "${index + 1}. ${contact.displayName}\n•••• ${contact.phoneNumber.takeLast(4)} · ${contact.phoneLabel}"
+                setTextColor(Color.parseColor("#5B21B6"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            button.addView(avatar)
+            button.addView(details)
             contactChoices.addView(button)
         }
         contactChoices.visibility = View.VISIBLE
