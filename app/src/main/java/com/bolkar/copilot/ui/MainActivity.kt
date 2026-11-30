@@ -205,6 +205,12 @@ class MainActivity : Activity() {
     private fun buildMascotSettings(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
+        addView(CheckBox(this@MainActivity).apply {
+            text = "Keep the screen clear when idle"
+            isChecked = prefs.hideMascotWhenIdle
+            setOnCheckedChangeListener { _, checked -> prefs.hideMascotWhenIdle = checked; refreshMascot() }
+        })
+        addView(label("Say ‘Hey PIP’ to wake the assistant. The microphone notification remains available while voice wake-up is enabled.", 13, "#5C7567"))
         val preview = PixelMascotView(this@MainActivity).apply {
             spriteSizeDp = prefs.mascotSizeDp
             layoutParams = LinearLayout.LayoutParams(dp(80), dp(80))
@@ -432,7 +438,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(10), 0, 0)
         }
-        val presets = listOf("Nova", "BolKar", "Jarvis")
+        val presets = listOf("PIP", "BolKar", "Nova")
         for ((idx, preset) in presets.withIndex()) {
             val chip = TextView(this).apply {
                 text = "Hey $preset"
@@ -748,7 +754,7 @@ class MainActivity : Activity() {
         }
 
         if (FloatingOrbService.isRunning) {
-            tvSubtitle.text = "${connectionLabel()} · Say “Hey ${prefs.assistantName}” or tap the floating button."
+            tvSubtitle.text = "${connectionLabel()} · Say “Hey PIP” to begin."
             btnToggleOrb.text = "Pause assistant"
             btnToggleOrb.background = roundedBg("#DBECDD", 12)
         } else {

@@ -112,6 +112,13 @@ object WakeWordHelper {
 
         val customLower = customName.trim().lowercase(Locale.ROOT)
 
+        // PIP works on upgraded installations too. Require the greeting to avoid
+        // waking from ordinary words containing "pip" (e.g. pipeline).
+        val pip = Regex("^(?:hey|hi|hello|okay|ok|हे|हाय)\\s+(?:pip|p i p|पिप|पीप)(?:\\s+(.*))?$")
+            .matchEntire(normalized)
+        if (pip != null) return WakeWordMatch(true, cleanLeadingFillers(pip.groupValues[1]), trimmed)
+        if (customLower == "pip") return WakeWordMatch(false)
+
         val allPatterns = mutableListOf<String>()
 
         // Custom name + greetings + glued forms ("hey<name>", "hi<name>")

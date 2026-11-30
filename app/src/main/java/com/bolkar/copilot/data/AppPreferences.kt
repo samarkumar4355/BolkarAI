@@ -127,8 +127,12 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean("pre_submit_guardrail", value).apply()
 
     var assistantName: String
-        get() = prefs.getString("assistant_name", "Nova")?.trim()?.ifBlank { "Nova" } ?: "Nova"
-        set(value) = prefs.edit().putString("assistant_name", value.trim().ifBlank { "Nova" }).apply()
+        get() = prefs.getString("assistant_name", "PIP")?.trim()?.ifBlank { "PIP" } ?: "PIP"
+        set(value) = prefs.edit().putString("assistant_name", value.trim().ifBlank { "PIP" }).apply()
+
+    var hideMascotWhenIdle: Boolean
+        get() = prefs.getBoolean("hide_mascot_when_idle", true)
+        set(value) = prefs.edit().putBoolean("hide_mascot_when_idle", value).apply()
 
     var alwaysOnWakeWord: Boolean
         get() = prefs.getBoolean("always_on_wake_word", true)

@@ -66,6 +66,7 @@ class FloatingOrbService : Service(),
         private const val NOTIFICATION_ID = 1001
         const val ACTION_START_VOICE_LOOP = "com.bolkar.copilot.ACTION_START_VOICE_LOOP"
         const val ACTION_REFRESH_WAKE_NAME = "com.bolkar.copilot.ACTION_REFRESH_WAKE_NAME"
+        const val ACTION_STOP_ASSISTANT = "com.bolkar.copilot.ACTION_STOP_ASSISTANT"
 
         @Volatile
         var isRunning: Boolean = false
@@ -102,6 +103,7 @@ class FloatingOrbService : Service(),
     private lateinit var tvConversationHistory: TextView
     private lateinit var tvConfirmationText: TextView
     private lateinit var actionControls: LinearLayout
+    private lateinit var confirmControl: TextView
     private lateinit var contactChoices: LinearLayout
     private lateinit var waveformText: TextView
     private lateinit var btnPanelToggle: TextView
@@ -131,6 +133,7 @@ class FloatingOrbService : Service(),
     private var lastUndoAction: AgentAction? = null
     private var lastFailedRequest: String? = null
     private var responseStarted = 0L
+    private var requestGeneration = 0L
     private var latestAutoSnapshot: ScreenSnapshot? = null
     private val recentTurns = ArrayDeque<Pair<String, String>>()
 
@@ -146,6 +149,7 @@ class FloatingOrbService : Service(),
     }
     private val sessionTimeoutRunnable = Runnable {
         if (isInActiveCommandMode && !isPinSafePaused) {
+            requestGeneration++
             pendingConfirmationAction = null
             pendingExternalAction = null
             pendingContactChoice = null
@@ -175,6 +179,11 @@ class FloatingOrbService : Service(),
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_ASSISTANT) {
+            prefs.alwaysOnWakeWord = false
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (rootContainer == null && Settings.canDrawOverlays(this)) {
             createFloatingOverlayWindow()
         }
@@ -236,6 +245,10 @@ class FloatingOrbService : Service(),
     }
 
     private fun applyStandbyPillVisual() {
+        if (::minimalStatusBubble.isInitialized && minimalStatusBubble.visibility == View.GONE) {
+            setWaveformActive(false)
+            rootContainer?.visibility = if (prefs.hideMascotWhenIdle || isPinSafePaused) View.GONE else View.VISIBLE
+        }
         if (::orbStatusText.isInitialized) {
             orbStatusText.visibility = View.GONE
             orbPillLayout.setPadding(0, 0, 0, 0)
@@ -250,6 +263,14 @@ class FloatingOrbService : Service(),
             isPhoneCallActive -> updateOrbVisualState("📞", "In Call • $prompt", "#1E1B4B", "#38BDF8")
             else -> updateOrbVisualState("✨", prompt, "#1E1B4B", "#818CF8")
         }
+    }
+
+    private fun presentAssistant() {
+        if (isPinSafePaused) return
+        rootContainer?.visibility = View.VISIBLE
+        layoutParams.x = layoutParams.x.coerceIn(0, (resources.displayMetrics.widthPixels - dp(303)).coerceAtLeast(0))
+        layoutParams.y = layoutParams.y.coerceIn(dp(24), (resources.displayMetrics.heightPixels - dp(440)).coerceAtLeast(dp(24)))
+        rootContainer?.let { windowManager.updateViewLayout(it, layoutParams) }
     }
 
     private fun dockMascot() {
@@ -380,10 +401,14 @@ class FloatingOrbService : Service(),
         }
 
         val notification = builder
-            .setContentTitle("BolKar • Always Listening")
-            .setContentText("Say \"${wakePromptLabel()}\" or \"Hey BolKar\" anytime — zero clicks needed.")
+            .setContentTitle("BolKar voice wake-up is on")
+            .setContentText("Say ‘Hey PIP’ to start. Tap to open BolKar.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pendingIntent)
+            .addAction(Notification.Action.Builder(null, "Stop listening", PendingIntent.getService(
+                this, 1, Intent(this, FloatingOrbService::class.java).apply { action = ACTION_STOP_ASSISTANT },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )).build())
             .setOngoing(true)
             .build()
 
@@ -440,6 +465,7 @@ class FloatingOrbService : Service(),
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             contentDescription = "BOLKAR_FLOATING_OVERLAY_ROOT"
+            visibility = if (prefs.hideMascotWhenIdle) View.GONE else View.VISIBLE
         }
 
         orbPillLayout = LinearLayout(this).apply {
@@ -533,11 +559,14 @@ class FloatingOrbService : Service(),
         }
 
         val btnStopClose = TextView(this).apply {
-            text = "✕"
             text = "×"
             setTextColor(Color.parseColor("#7C3AED"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setPadding(dp(12), dp(0), dp(2), dp(0))
+            minWidth = dp(48)
+            minHeight = dp(48)
+            gravity = Gravity.CENTER
+            contentDescription = "Dismiss assistant"
             setOnClickListener { revertToHotwordStandby() }
         }
 
@@ -550,6 +579,8 @@ class FloatingOrbService : Service(),
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(7), 0, dp(3))
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
 
         waveformText = TextView(this).apply {
@@ -578,28 +609,35 @@ class FloatingOrbService : Service(),
         }
 
         actionControls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
             setPadding(0, dp(8), 0, 0)
         }
         fun control(label: String, action: () -> Unit): TextView = TextView(this).apply {
             text = label
             setTextColor(Color.parseColor("#5B21B6"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
             background = roundedBg(Color.parseColor("#F3E8FF"), 16, Color.parseColor("#DDD6FE"), 1)
             gravity = Gravity.CENTER
             setPadding(dp(5), dp(9), dp(5), dp(9))
             setOnClickListener { action() }
-            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply { rightMargin = dp(4) }
         }
-        actionControls.addView(control("Confirm") { processSpokenUtterance("yes") })
-        actionControls.addView(control("Cancel") { processSpokenUtterance("cancel") })
-        actionControls.addView(control("Change") { processSpokenUtterance("change") })
-        actionControls.addView(control("Repeat") {
+        val primaryControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val secondaryControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        confirmControl = control("Confirm") { processSpokenUtterance("yes") }
+        primaryControls.addView(confirmControl)
+        primaryControls.addView(control("Cancel") { processSpokenUtterance("cancel") })
+        secondaryControls.addView(control("Change") { processSpokenUtterance("change") })
+        secondaryControls.addView(control("Repeat") {
             recentTurns.lastOrNull()?.second?.let { voiceManager.speak(it, expectFollowUp = true) }
         })
-        actionControls.addView(control("Stop") { processSpokenUtterance("stop") })
+        actionControls.addView(primaryControls)
+        actionControls.addView(secondaryControls)
         contactChoices = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
@@ -610,7 +648,6 @@ class FloatingOrbService : Service(),
         minimalStatusBubble.addView(tvHeardText)
         minimalStatusBubble.addView(waveformText)
         minimalStatusBubble.addView(tvConfirmationText)
-        minimalStatusBubble.addView(tvConversationHistory)
         minimalStatusBubble.addView(actionControls)
         minimalStatusBubble.addView(contactChoices)
 
@@ -708,6 +745,7 @@ class FloatingOrbService : Service(),
 
     private fun triggerActiveListeningSession(initialCommand: String = "") {
         if (isPinSafePaused) return
+        presentAssistant()
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
         isInActiveCommandMode = true
         mainHandler.removeCallbacks(sessionTimeoutRunnable)
@@ -724,6 +762,8 @@ class FloatingOrbService : Service(),
         rootContainer?.let { windowManager.updateViewLayout(it, layoutParams) }
         tvLiveStatus.text = if (fieldCount > 0) "I can help with this form." else "I’m listening."
         tvConfirmationText.visibility = View.GONE
+        actionControls.visibility = View.GONE
+        contactChoices.visibility = View.GONE
 
         if (initialCommand.isNotBlank()) {
             voiceManager.pauseStandbyForCommandExecution()
@@ -738,6 +778,7 @@ class FloatingOrbService : Service(),
     }
 
     private fun revertToHotwordStandby() {
+        requestGeneration++
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
         isInActiveCommandMode = false
         partialWakeFlashed = false
@@ -796,6 +837,8 @@ class FloatingOrbService : Service(),
     }
 
     private fun showAndSpeak(status: String, message: String, expectFollowUp: Boolean) {
+        if (isPinSafePaused) return
+        presentAssistant()
         if (responseStarted > 0L) {
             prefs.recordLatency("response_ready", android.os.SystemClock.elapsedRealtime() - responseStarted)
             responseStarted = 0L
@@ -806,6 +849,7 @@ class FloatingOrbService : Service(),
         tvConfirmationText.visibility = View.VISIBLE
         tvConfirmationText.text = message
         actionControls.visibility = if (expectFollowUp) View.VISIBLE else View.GONE
+        confirmControl.visibility = if (pendingConfirmationAction != null || pendingExternalAction != null) View.VISIBLE else View.GONE
         setWaveformActive(false)
         mainHandler.removeCallbacks(sessionTimeoutRunnable)
         if (expectFollowUp) mainHandler.postDelayed(sessionTimeoutRunnable, 90_000L)
@@ -828,6 +872,7 @@ class FloatingOrbService : Service(),
     }
 
     private fun processSpokenUtterance(utterance: String) {
+        val generation = ++requestGeneration
         responseStarted = android.os.SystemClock.elapsedRealtime()
         val trimmed = utterance.trim()
         if (trimmed.isBlank()) {
@@ -976,6 +1021,7 @@ class FloatingOrbService : Service(),
 
         serviceScope.launch {
             val decision = aiEngine.analyzeAndDecide(effectiveCommand, snapshot)
+            if (generation != requestGeneration || isPinSafePaused) return@launch
 
             val primaryOsAction = decision.actions.firstOrNull { isOsLevelAction(it.type) }
             if (primaryOsAction != null) {
@@ -1351,6 +1397,7 @@ class FloatingOrbService : Service(),
             val match = WakeWordHelper.matchAnyHypothesis(hypotheses, prefs.assistantName)
             if (match.matched) {
                 if (!partialWakeFlashed) {
+                    presentAssistant()
                     partialWakeFlashed = true
                     Log.d(TAG, "Partial wake word detected: ${match.matchedTranscript}")
                     voiceManager.playActivationFeedback(playTone = false)
@@ -1452,6 +1499,11 @@ class FloatingOrbService : Service(),
         mainHandler.post {
             isPinSafePaused = isSensitive
             if (isSensitive) {
+                requestGeneration++
+                pendingConfirmationAction = null
+                pendingExternalAction = null
+                setWaveformActive(false)
+                rootContainer?.visibility = View.GONE
                 isInActiveCommandMode = false
                 voiceManager.stopContinuousHotwordStandby()
                 if (prefs.hideOnSensitiveScreens) minimalStatusBubble.visibility = View.GONE
