@@ -135,11 +135,7 @@ class DeviceActionController(private val context: Context) {
 
     fun placePhoneCall(phoneNumber: String): Boolean {
         return try {
-            val action = if (hasPermission(Manifest.permission.CALL_PHONE)) {
-                Intent.ACTION_CALL
-            } else {
-                Intent.ACTION_DIAL
-            }
+            val action = Intent.ACTION_DIAL
             val intent = Intent(action, Uri.parse("tel:${Uri.encode(phoneNumber)}")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -239,21 +235,7 @@ class DeviceActionController(private val context: Context) {
 
     fun sendSms(phoneNumber: String, message: String): Pair<Boolean, String> {
         return try {
-            if (hasPermission(Manifest.permission.SEND_SMS)) {
-                val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    context.getSystemService(SmsManager::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    SmsManager.getDefault()
-                }
-                val parts = smsManager.divideMessage(message)
-                if (parts.size > 1) {
-                    smsManager.sendMultipartTextMessage(phoneNumber, null, parts, null, null)
-                } else {
-                    smsManager.sendTextMessage(phoneNumber, null, message, null, null)
-                }
-                true to "SMS sent."
-            } else {
+            run {
                 val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phoneNumber")).apply {
                     putExtra("sms_body", message)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

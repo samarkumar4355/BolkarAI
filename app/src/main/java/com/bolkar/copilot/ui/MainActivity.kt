@@ -622,15 +622,9 @@ class MainActivity : Activity() {
         val hasA11y = BolKarAccessibilityService.isServiceConnected()
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-        val hasCall = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
-        val hasAnswerCalls = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
-        } else true
-        val hasPhoneState = checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-        val hasSms = checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
 
         permissionsContainer.removeAllViews()
-        if (hasOverlay && hasA11y && hasMic && hasContacts && hasCall && hasAnswerCalls && hasPhoneState && hasSms) {
+        if (hasOverlay && hasA11y && hasMic && hasContacts) {
             val readyText = TextView(this).apply {
                 text = "All requested permissions are enabled."
                 setTextColor(Color.parseColor("#34D399"))
@@ -665,14 +659,6 @@ class MainActivity : Activity() {
             })
             if (!hasContacts) permissionsContainer.addView(makeGrantButton("Allow contacts when calling or messaging") {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 203)
-            })
-            if (!hasCall || !hasPhoneState || !hasAnswerCalls) permissionsContainer.addView(makeGrantButton("Allow phone access when you ask to call") {
-                val perms = mutableListOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) perms.add(Manifest.permission.ANSWER_PHONE_CALLS)
-                requestPermissions(perms.toTypedArray(), 204)
-            })
-            if (!hasSms) permissionsContainer.addView(makeGrantButton("Allow SMS only when sending a text") {
-                requestPermissions(arrayOf(Manifest.permission.SEND_SMS), 205)
             })
         }
 

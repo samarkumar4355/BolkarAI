@@ -43,6 +43,7 @@ import com.bolkar.copilot.model.AgentAction
 import com.bolkar.copilot.model.ScreenSnapshot
 import com.bolkar.copilot.model.ConversationSession
 import com.bolkar.copilot.ui.MainActivity
+import com.bolkar.copilot.ui.PixelMascotView
 import com.bolkar.copilot.voice.VoiceDialogueManager
 import com.bolkar.copilot.voice.WakeWordHelper
 import kotlinx.coroutines.CoroutineScope
@@ -92,7 +93,7 @@ class FloatingOrbService : Service(),
     private var rootContainer: LinearLayout? = null
     private lateinit var orbPillLayout: LinearLayout
     private lateinit var btnInCallCut: TextView
-    private lateinit var orbIconText: TextView
+    private lateinit var mascotView: PixelMascotView
     private lateinit var orbStatusText: TextView
     private lateinit var minimalStatusBubble: LinearLayout
     private lateinit var tvLiveStatus: TextView
@@ -215,6 +216,13 @@ class FloatingOrbService : Service(),
     }
 
     private fun applyStandbyPillVisual() {
+        if (::orbStatusText.isInitialized) {
+            orbStatusText.visibility = View.GONE
+            orbPillLayout.setPadding(0, 0, 0, 0)
+            orbPillLayout.background = null
+            orbPillLayout.elevation = 0f
+            if (minimalStatusBubble.visibility == View.GONE) dockMascot()
+        }
         val prompt = wakePromptLabel()
         when {
             isPinSafePaused -> updateOrbVisualState("🔒", "PIN Safe", "#334155", "#64748B")
@@ -222,6 +230,17 @@ class FloatingOrbService : Service(),
             isPhoneCallActive -> updateOrbVisualState("📞", "In Call • $prompt", "#1E1B4B", "#38BDF8")
             else -> updateOrbVisualState("✨", prompt, "#1E1B4B", "#818CF8")
         }
+    }
+
+    private fun dockMascot() {
+        if (rootContainer == null) return
+        val screen = resources.displayMetrics
+        val rightSide = layoutParams.x > screen.widthPixels / 2
+        layoutParams.x = if (rightSide) (screen.widthPixels - dp(48)).coerceAtLeast(0) else 0
+        layoutParams.y = layoutParams.y.coerceIn(dp(24), (screen.heightPixels - dp(80)).coerceAtLeast(dp(24)))
+        prefs.orbPositionX = (layoutParams.x / screen.density).toInt()
+        prefs.orbPositionY = (layoutParams.y / screen.density).toInt()
+        rootContainer?.let { windowManager.updateViewLayout(it, layoutParams) }
     }
 
     private fun registerTelephonyCallListener() {
@@ -407,9 +426,9 @@ class FloatingOrbService : Service(),
             elevation = dp(10).toFloat()
         }
 
-        orbIconText = TextView(this).apply {
-            text = "🌼"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        mascotView = PixelMascotView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            contentDescription = "BolKar pixel companion. Tap to talk; drag to move."
         }
 
         orbStatusText = TextView(this).apply {
@@ -420,7 +439,7 @@ class FloatingOrbService : Service(),
             setPadding(dp(8), 0, 0, 0)
         }
 
-        orbPillLayout.addView(orbIconText)
+        orbPillLayout.addView(mascotView)
         orbPillLayout.addView(orbStatusText)
 
         btnInCallCut = TextView(this).apply {
@@ -610,8 +629,9 @@ class FloatingOrbService : Service(),
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    prefs.orbPositionX = layoutParams.x / resources.displayMetrics.density.toInt().coerceAtLeast(1)
-                    prefs.orbPositionY = layoutParams.y / resources.displayMetrics.density.toInt().coerceAtLeast(1)
+                    prefs.orbPositionX = (layoutParams.x / resources.displayMetrics.density).toInt()
+                    prefs.orbPositionY = (layoutParams.y / resources.displayMetrics.density).toInt()
+                    if (isDragging && !isInActiveCommandMode) dockMascot()
                     if (!isDragging) {
                         onOrbTapped()
                     }
@@ -674,6 +694,9 @@ class FloatingOrbService : Service(),
         val fieldCount = snapshot.nodes.count { it.isEditable }
 
         minimalStatusBubble.visibility = View.VISIBLE
+        layoutParams.x = layoutParams.x.coerceIn(0, (resources.displayMetrics.widthPixels - dp(303)).coerceAtLeast(0))
+        layoutParams.y = layoutParams.y.coerceIn(dp(24), (resources.displayMetrics.heightPixels - dp(440)).coerceAtLeast(dp(24)))
+        rootContainer?.let { windowManager.updateViewLayout(it, layoutParams) }
         tvLiveStatus.text = if (fieldCount > 0) "I can help with this form." else "I’m listening."
         tvConfirmationText.visibility = View.GONE
 
@@ -714,9 +737,18 @@ class FloatingOrbService : Service(),
         strokeColorHex: String = "#818CF8"
     ) {
         mainHandler.post {
-            if (!::orbIconText.isInitialized) return@post
-            orbIconText.text = icon
+            if (!::mascotView.isInitialized) return@post
+            mascotView.mood = when {
+                label.contains("Listen", true) -> "listening"
+                label.contains("Working", true) || label.contains("Thinking", true) -> "thinking"
+                label.contains("Speak", true) -> "speaking"
+                label.contains("Error", true) -> "error"
+                else -> "idle"
+            }
             orbStatusText.text = label
+            val active = isInActiveCommandMode || minimalStatusBubble.visibility == View.VISIBLE
+            orbStatusText.visibility = if (active) View.VISIBLE else View.GONE
+            orbPillLayout.setPadding(0, 0, if (active) dp(12) else 0, 0)
             val friendlyBackground = when (label.lowercase(Locale.ROOT)) {
                 "listening" -> Color.parseColor("#FFF1F2")
                 "working...", "thinking...", "understanding..." -> Color.parseColor("#FFF7ED")
@@ -734,6 +766,7 @@ class FloatingOrbService : Service(),
                 Color.parseColor("#E9D5FF"),
                 2
             )
+            if (!active) orbPillLayout.background = null
         }
     }
 
@@ -1189,8 +1222,8 @@ class FloatingOrbService : Service(),
         when (type) {
             ActionType.CALL_CONTACT -> {
                 val ok = deviceController.placePhoneCall(contact.phoneNumber)
-                val msg = if (ok) "Calling ${contact.displayName}." else "Could not start call to ${contact.displayName}."
-                showAndSpeak("Calling ${contact.displayName}", msg, expectFollowUp = false)
+                val msg = if (ok) "Opened the dialer for ${contact.displayName}. Tap Call to continue." else "Could not open the dialer for ${contact.displayName}."
+                showAndSpeak("Call preview", msg, expectFollowUp = false)
             }
 
             ActionType.WHATSAPP_SEND -> {
@@ -1224,8 +1257,7 @@ class FloatingOrbService : Service(),
 
             ActionType.SMS_SEND -> {
                 val (ok, detail) = deviceController.sendSms(contact.phoneNumber, messageText)
-                val msg = if (ok) "Sent SMS to ${contact.displayName}: \"$messageText\"." else detail
-                showAndSpeak(if (ok) "SMS Sent" else "SMS Error", msg, expectFollowUp = false)
+                showAndSpeak(if (ok) "SMS draft ready" else "SMS Error", detail, expectFollowUp = false)
             }
 
             else -> {}

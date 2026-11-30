@@ -32,6 +32,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -197,7 +198,9 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
 
         // 2. Fast-path deterministic OS commands (calling, WhatsApp, SMS, Google Search, Read Screen, Hardware, Nav)
         //    so phone control happens instantly and accurately even before a round-trip LLM call
+        val localStartedAt = System.currentTimeMillis()
         detectDirectOsCommand(userUtterance)?.let { direct ->
+            prefs.recordLatency("local", System.currentTimeMillis() - localStartedAt)
             recordHistory(userUtterance, direct.spokenResponse)
             return@withContext direct
         }

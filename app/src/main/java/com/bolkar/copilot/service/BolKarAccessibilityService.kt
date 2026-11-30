@@ -6,6 +6,8 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.view.KeyEvent
@@ -123,6 +125,12 @@ class BolKarAccessibilityService : AccessibilityService() {
     private var wasSensitivePinScreen: Boolean = false
     private var lastAnnouncedPaymentSuccess: String = ""
     private var lastVolDownPressMs: Long = 0L
+    private val screenHandler = Handler(Looper.getMainLooper())
+    private var inspectionScheduled = false
+    private val inspectScreen = Runnable {
+        inspectionScheduled = false
+        inspectForSensitivePinOrPaymentCompletion()
+    }
 
     override fun onKeyEvent(event: KeyEvent?): Boolean {
         if (event != null &&
@@ -179,7 +187,14 @@ class BolKarAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
         ) {
-            inspectForSensitivePinOrPaymentCompletion()
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                screenHandler.removeCallbacks(inspectScreen)
+                inspectionScheduled = false
+                inspectForSensitivePinOrPaymentCompletion()
+            } else if (!inspectionScheduled) {
+                inspectionScheduled = true
+                screenHandler.postDelayed(inspectScreen, 150L)
+            }
         }
     }
 
@@ -188,6 +203,7 @@ class BolKarAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        screenHandler.removeCallbacks(inspectScreen)
         if (instance === this) {
             instance = null
         }
@@ -255,7 +271,7 @@ class BolKarAccessibilityService : AccessibilityService() {
             }
             val isShowingHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && node.isShowingHintText
             val rawText = node.text?.toString()?.trim() ?: ""
-            val text = if (isShowingHint || (isEditable && hint.isNotBlank() && rawText == hint)) "" else rawText
+            val text = if (node.isPassword || isShowingHint || (isEditable && hint.isNotBlank() && rawText == hint)) "" else rawText
             val viewId = node.viewIdResourceName ?: ""
             val isClickable = node.isClickable
             val isCheckable = node.isCheckable
