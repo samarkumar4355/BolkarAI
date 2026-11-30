@@ -98,6 +98,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("onboarding_complete", false)
         set(value) = prefs.edit().putBoolean("onboarding_complete", value).apply()
 
+    var onboardingStep: Int
+        get() = prefs.getInt("onboarding_step", 0).coerceIn(0, 4)
+        set(value) = prefs.edit().putInt("onboarding_step", value.coerceIn(0, 4)).apply()
+
     var showConversationPanel: Boolean
         get() = prefs.getBoolean("show_conversation_panel", true)
         set(value) = prefs.edit().putBoolean("show_conversation_panel", value).apply()
@@ -140,16 +144,15 @@ class AppPreferences(context: Context) {
 
     fun getProfileVault(): UserProfileVault {
         return UserProfileVault(
-            fullName = secure.get("vault_full_name", prefs.getString("vault_full_name", "Aarav Sharma") ?: "Aarav Sharma"),
-            age = secure.get("vault_age", prefs.getString("vault_age", "28") ?: "28"),
-            gender = secure.get("vault_gender", prefs.getString("vault_gender", "Male") ?: "Male"),
-            phone = secure.get("vault_phone", prefs.getString("vault_phone", "9876543210") ?: "9876543210"),
-            email = secure.get("vault_email", prefs.getString("vault_email", "aarav.sharma@gmail.com") ?: "aarav.sharma@gmail.com"),
-            streetAddress = secure.get("vault_street", prefs.getString("vault_street", "House 42, Indirapuram, Sector 12")
-                ?: "House 42, Indirapuram, Sector 12"),
-            landmark = secure.get("vault_landmark", prefs.getString("vault_landmark", "Near Shipra Mall") ?: "Near Shipra Mall"),
-            city = secure.get("vault_city", prefs.getString("vault_city", "Ghaziabad") ?: "Ghaziabad"),
-            pincode = secure.get("vault_pincode", prefs.getString("vault_pincode", "201014") ?: "201014")
+            fullName = secure.get("vault_full_name", prefs.getString("vault_full_name", "").orEmpty()),
+            age = secure.get("vault_age", prefs.getString("vault_age", "").orEmpty()),
+            gender = secure.get("vault_gender", prefs.getString("vault_gender", "").orEmpty()),
+            phone = secure.get("vault_phone", prefs.getString("vault_phone", "").orEmpty()),
+            email = secure.get("vault_email", prefs.getString("vault_email", "").orEmpty()),
+            streetAddress = secure.get("vault_street", prefs.getString("vault_street", "").orEmpty()),
+            landmark = secure.get("vault_landmark", prefs.getString("vault_landmark", "").orEmpty()),
+            city = secure.get("vault_city", prefs.getString("vault_city", "").orEmpty()),
+            pincode = secure.get("vault_pincode", prefs.getString("vault_pincode", "").orEmpty())
         )
     }
 

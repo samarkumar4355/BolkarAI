@@ -263,7 +263,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             userText.contains(Regex("(?i)message|whatsapp|sms|संदेश")) -> "Message"
             else -> "Assistant"
         }
-        prefs.addTaskHistory("$kind · ${agentReply.replace(Regex("\\s+"), " ")}")
+        prefs.addTaskHistory("$kind · Request reviewed")
     }
 
     /**

@@ -30,7 +30,11 @@ class PixelMascotView(context: Context) : View(context) {
             "error" -> "#FFC5D0"
             else -> "#D8CAFF"
         }
-        block(4, 15, 8, 1, "#B7ABC9")
+        block(3, 16, 10, 1, "#E3DCEC")
+        block(0, 9, 3, 3, "#53416F")
+        block(13, 8, 3, 3, "#53416F")
+        block(1, 9, 2, 2, body)
+        block(13, 8, 2, 2, body)
         block(3, 4, 10, 10, "#53416F")
         block(2, 6, 12, 6, "#53416F")
         block(4, 3, 8, 12, "#53416F")
@@ -47,5 +51,10 @@ class PixelMascotView(context: Context) : View(context) {
         block(4, 10, 2, 1, "#F2A9BE")
         block(10, 10, 2, 1, "#F2A9BE")
         block(7, 10, 2, if (mood == "speaking") 2 else 1, "#73547E")
+        block(5, 14, 2, 2, "#53416F")
+        block(9, 14, 2, 2, "#53416F")
+        block(6, 12, 1, 1, "#FFFFFF")
+        block(8, 12, 1, 1, "#FFFFFF")
+        block(7, 13, 1, 1, "#FFFFFF")
     }
 }
