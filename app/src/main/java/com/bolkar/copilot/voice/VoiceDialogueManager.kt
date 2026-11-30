@@ -50,6 +50,9 @@ class VoiceDialogueManager(
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val timings = AppPreferences(context)
+    private var recognitionStarted = 0L
+    @Volatile private var ttsRequested = 0L
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var isTtsReady = false
@@ -123,7 +126,9 @@ class VoiceDialogueManager(
                 }
                 tts?.setSpeechRate(1.0f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        if (ttsRequested > 0) timings.recordLatency("tts", android.os.SystemClock.elapsedRealtime() - ttsRequested)
+                    }
 
                     override fun onDone(utteranceId: String?) {
                         val followUp = pendingFollowUpAfterTts
@@ -233,6 +238,7 @@ class VoiceDialogueManager(
     }
 
     private fun startListeningInternal(mode: ListeningMode) {
+        recognitionStarted = android.os.SystemClock.elapsedRealtime()
         stopSpeaking()
         mainHandler.removeCallbacks(restartHotwordRunnable)
         mainHandler.removeCallbacks(retryActiveCommandRunnable)
@@ -318,6 +324,7 @@ class VoiceDialogueManager(
     }
 
     fun speak(text: String, expectFollowUp: Boolean = false) {
+        ttsRequested = android.os.SystemClock.elapsedRealtime()
         mainHandler.post {
             cancelListeningInternal()
             mainHandler.removeCallbacks(restartHotwordRunnable)
@@ -432,6 +439,7 @@ class VoiceDialogueManager(
     private fun createRecognitionListener(): RecognitionListener {
         return object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
+                timings.recordLatency("mic_startup", android.os.SystemClock.elapsedRealtime() - recognitionStarted)
                 lastRecognizerActivityMs = System.currentTimeMillis()
                 consecutiveAudioErrors = 0
                 ignoreNextClientError = false
@@ -524,6 +532,7 @@ class VoiceDialogueManager(
             }
 
             override fun onResults(results: Bundle?) {
+                timings.recordLatency("speech", android.os.SystemClock.elapsedRealtime() - recognitionStarted)
                 lastRecognizerActivityMs = System.currentTimeMillis()
                 isListening = false
                 val mode = currentMode

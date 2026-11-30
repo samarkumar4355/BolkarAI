@@ -42,6 +42,7 @@ import com.bolkar.copilot.model.ActionType
 import com.bolkar.copilot.model.AgentAction
 import com.bolkar.copilot.model.ScreenSnapshot
 import com.bolkar.copilot.model.ConversationSession
+import com.bolkar.copilot.model.ConfirmationGate
 import com.bolkar.copilot.ui.MainActivity
 import com.bolkar.copilot.ui.PixelMascotView
 import com.bolkar.copilot.voice.VoiceDialogueManager
@@ -112,11 +113,24 @@ class FloatingOrbService : Service(),
     private var isPhoneCallActive = false
     private var isInCallMicLocked = false
     private var partialWakeFlashed = false
-    private var pendingConfirmationAction: AgentAction? = null
+    private val screenApproval = ConfirmationGate<AgentAction>({ android.os.SystemClock.elapsedRealtime() })
+    private val externalApproval = ConfirmationGate<() -> Unit>({ android.os.SystemClock.elapsedRealtime() })
+    private var pendingConfirmationAction: AgentAction?
+        get() = screenApproval.peek()
+        set(value) {
+            if (value == null) screenApproval.cancel()
+            else screenApproval.propose(value, session.screenSignature)
+        }
     private var pendingContactChoice: PendingContactChoice? = null
-    private var pendingExternalAction: (() -> Unit)? = null
+    private var pendingExternalAction: (() -> Unit)?
+        get() = externalApproval.peek()
+        set(value) {
+            if (value == null) externalApproval.cancel()
+            else externalApproval.propose(value, session.screenSignature)
+        }
     private var lastUndoAction: AgentAction? = null
     private var lastFailedRequest: String? = null
+    private var responseStarted = 0L
     private var latestAutoSnapshot: ScreenSnapshot? = null
     private val recentTurns = ArrayDeque<Pair<String, String>>()
 
@@ -132,6 +146,9 @@ class FloatingOrbService : Service(),
     }
     private val sessionTimeoutRunnable = Runnable {
         if (isInActiveCommandMode && !isPinSafePaused) {
+            pendingConfirmationAction = null
+            pendingExternalAction = null
+            pendingContactChoice = null
             showAndSpeak("Session paused", "I paused this conversation for your privacy. Tap BolKar when you’re ready to continue.", expectFollowUp = false)
             isInActiveCommandMode = false
         }
@@ -163,6 +180,9 @@ class FloatingOrbService : Service(),
         }
         when (intent?.action) {
             ACTION_REFRESH_WAKE_NAME -> {
+                mascotView.layoutParams = LinearLayout.LayoutParams(dp(48).coerceAtLeast(dp(prefs.mascotSizeDp)), dp(48).coerceAtLeast(dp(prefs.mascotSizeDp)))
+                mascotView.spriteSizeDp = prefs.mascotSizeDp
+                layoutParams.y = dp(prefs.orbPositionY)
                 if (!isInActiveCommandMode && !isPinSafePaused) {
                     applyStandbyPillVisual()
                 }
@@ -235,8 +255,12 @@ class FloatingOrbService : Service(),
     private fun dockMascot() {
         if (rootContainer == null) return
         val screen = resources.displayMetrics
-        val rightSide = layoutParams.x > screen.widthPixels / 2
-        layoutParams.x = if (rightSide) (screen.widthPixels - dp(48)).coerceAtLeast(0) else 0
+        val rightSide = when (prefs.mascotDockEdge) {
+            "right" -> true
+            "left" -> false
+            else -> layoutParams.x > screen.widthPixels / 2
+        }
+        layoutParams.x = if (rightSide) (screen.widthPixels - dp(prefs.mascotSizeDp.coerceAtLeast(48))).coerceAtLeast(0) else 0
         layoutParams.y = layoutParams.y.coerceIn(dp(24), (screen.heightPixels - dp(80)).coerceAtLeast(dp(24)))
         prefs.orbPositionX = (layoutParams.x / screen.density).toInt()
         prefs.orbPositionY = (layoutParams.y / screen.density).toInt()
@@ -427,7 +451,8 @@ class FloatingOrbService : Service(),
         }
 
         mascotView = PixelMascotView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            spriteSizeDp = prefs.mascotSizeDp
+            layoutParams = LinearLayout.LayoutParams(dp(prefs.mascotSizeDp.coerceAtLeast(48)), dp(prefs.mascotSizeDp.coerceAtLeast(48)))
             contentDescription = "BolKar pixel companion. Tap to talk; drag to move."
         }
 
@@ -771,6 +796,10 @@ class FloatingOrbService : Service(),
     }
 
     private fun showAndSpeak(status: String, message: String, expectFollowUp: Boolean) {
+        if (responseStarted > 0L) {
+            prefs.recordLatency("response_ready", android.os.SystemClock.elapsedRealtime() - responseStarted)
+            responseStarted = 0L
+        }
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
         minimalStatusBubble.visibility = View.VISIBLE
         tvLiveStatus.text = status
@@ -799,6 +828,7 @@ class FloatingOrbService : Service(),
     }
 
     private fun processSpokenUtterance(utterance: String) {
+        responseStarted = android.os.SystemClock.elapsedRealtime()
         val trimmed = utterance.trim()
         if (trimmed.isBlank()) {
             revertToHotwordStandby()
@@ -896,9 +926,9 @@ class FloatingOrbService : Service(),
 
         // 3. Voice Confirmation ("Yes", "Confirm", "Submit", "OK")
         if (pendingExternalAction != null && lower in setOf("yes", "confirm", "okay", "ok", "send", "call", "proceed")) {
-            val action = pendingExternalAction
-            pendingExternalAction = null
-            action?.invoke()
+            val action = externalApproval.consume(BolKarAccessibilityService.captureCurrentScreen().signature())
+            if (action != null) action.invoke()
+            else showAndSpeak("Review expired", "Please ask again so I can review the action.", true)
             sessionStore.clear()
             return
         }
@@ -907,8 +937,11 @@ class FloatingOrbService : Service(),
                 lower == "okay" || lower == "proceed" || lower == "go ahead" ||
                 lower == "yes submit" || lower == "yes confirm" || lower == "done")
         ) {
-            val action = pendingConfirmationAction!!
-            pendingConfirmationAction = null
+            val action = screenApproval.consume(BolKarAccessibilityService.captureCurrentScreen().signature())
+            if (action == null) {
+                showAndSpeak("Review expired", "Please ask again so I can review the action.", true)
+                return
+            }
             val applied = BolKarAccessibilityService.executeAgentActions(listOf(action)) == 1
             val reply = if (applied) "I tapped ${action.targetLabel}." else "I couldn’t tap ${action.targetLabel}. Is it still on your screen?"
             sessionStore.clear()
@@ -921,7 +954,9 @@ class FloatingOrbService : Service(),
         updateOrbVisualState("🧠", "Working...", "#B45309", "#FCD34D")
         tvLiveStatus.text = "Understanding..."
 
+        val screenStarted = android.os.SystemClock.elapsedRealtime()
         val snapshot = BolKarAccessibilityService.captureCurrentScreen()
+        prefs.recordLatency("screen", android.os.SystemClock.elapsedRealtime() - screenStarted)
         latestAutoSnapshot = snapshot
         session = session.copy(
             taskType = when {
@@ -944,7 +979,9 @@ class FloatingOrbService : Service(),
 
             val primaryOsAction = decision.actions.firstOrNull { isOsLevelAction(it.type) }
             if (primaryOsAction != null) {
+                val osStarted = android.os.SystemClock.elapsedRealtime()
                 executeOsAction(primaryOsAction, decision.spokenResponse)
+                prefs.recordLatency("action", android.os.SystemClock.elapsedRealtime() - osStarted)
                 return@launch
             }
 
@@ -954,7 +991,9 @@ class FloatingOrbService : Service(),
                     val previous = snapshot.nodes.firstOrNull { it.index == fill.nodeIndex }?.text.orEmpty()
                     lastUndoAction = fill.copy(textToFill = previous)
                 }
+                val actionStarted = android.os.SystemClock.elapsedRealtime()
                 val applied = BolKarAccessibilityService.executeAgentActions(decision.actions)
+                prefs.recordLatency("action", android.os.SystemClock.elapsedRealtime() - actionStarted)
                 if (applied < decision.actions.size) {
                     pendingConfirmationAction = null
                     lastFailedRequest = effectiveCommand
@@ -963,6 +1002,7 @@ class FloatingOrbService : Service(),
                 }
             }
 
+            session = session.copy(screenSignature = BolKarAccessibilityService.captureCurrentScreen().signature())
             pendingConfirmationAction = if (decision.requiresSafetyConfirmation) {
                 decision.pendingConfirmationAction
             } else {

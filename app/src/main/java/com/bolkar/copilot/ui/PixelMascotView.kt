@@ -8,13 +8,15 @@ import android.view.View
 
 /** Tiny code-drawn sprite: no bitmap decoding, network assets, or idle animation loop. */
 class PixelMascotView(context: Context) : View(context) {
+    var spriteSizeDp = 48
+        set(value) { field = value; invalidate() }
     private val paint = Paint().apply { isAntiAlias = false }
     var mood: String = "idle"
         set(value) { field = value; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val unit = minOf(width, height) / 18f
+        val unit = minOf(width.toFloat(), height.toFloat(), spriteSizeDp * resources.displayMetrics.density) / 18f
         val left = (width - unit * 16) / 2
         val top = (height - unit * 16) / 2
         fun block(x: Int, y: Int, w: Int, h: Int, color: String) {

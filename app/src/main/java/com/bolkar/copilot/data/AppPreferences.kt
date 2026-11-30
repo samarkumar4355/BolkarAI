@@ -110,6 +110,14 @@ class AppPreferences(context: Context) {
         get() = prefs.getInt("orb_position_x", 16)
         set(value) = prefs.edit().putInt("orb_position_x", value).apply()
 
+    var mascotSizeDp: Int
+        get() = prefs.getInt("mascot_size_dp", 48).coerceIn(40, 72)
+        set(value) = prefs.edit().putInt("mascot_size_dp", value.coerceIn(40, 72)).apply()
+
+    var mascotDockEdge: String
+        get() = prefs.getString("mascot_dock_edge", "auto") ?: "auto"
+        set(value) = prefs.edit().putString("mascot_dock_edge", value).apply()
+
     var orbPositionY: Int
         get() = prefs.getInt("orb_position_y", 96)
         set(value) = prefs.edit().putInt("orb_position_y", value).apply()
@@ -174,8 +182,23 @@ class AppPreferences(context: Context) {
         prefs.edit().clear().apply()
     }
 
-    fun recordLatency(stage: String, durationMs: Long) {
+    @Synchronized fun recordLatency(stage: String, durationMs: Long) {
         prefs.edit().putLong("latency_${stage}", durationMs).apply()
+        val samples = prefs.getString("samples_$stage", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+        prefs.edit().putString("samples_$stage", (samples + durationMs.coerceAtLeast(0)).takeLast(100).joinToString(",")).apply()
+    }
+
+    fun benchmarkReport(): String = listOf("mic_startup", "speech", "local", "screen", "ai_request", "action", "tts", "response_ready")
+        .joinToString("\n") { stage ->
+            val samples = prefs.getString("samples_$stage", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.sorted()
+            if (samples.isEmpty()) "$stage: no samples"
+            else "$stage: n=${samples.size}, median=${samples[(samples.size - 1) / 2]}ms, p95=${samples[(kotlin.math.ceil(samples.size * .95).toInt() - 1).coerceAtLeast(0)]}ms"
+        }
+
+    fun clearBenchmarks() {
+        val edit = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("samples_") || it.startsWith("latency_") }.forEach { edit.remove(it) }
+        edit.apply()
     }
 
     fun latencySummary(): String = listOf("speech", "local", "ai_request", "action", "tts")

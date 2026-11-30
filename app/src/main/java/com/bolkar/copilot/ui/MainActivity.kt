@@ -187,12 +187,97 @@ class MainActivity : Activity() {
             addView(buildApiCard())
         }
         addFold(root, "Voice and AI settings", settings)
+        addFold(root, "Pixel companion", buildMascotSettings())
+        addFold(root, "Response benchmarks", buildBenchmarks())
         addFold(root, "Privacy", buildPrivacyContent())
         scroll.addView(root)
         return scroll
     }
 
     private fun sectionParams() = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) }
+
+    private fun refreshMascot() {
+        if (FloatingOrbService.isRunning) startService(Intent(this, FloatingOrbService::class.java).apply {
+            action = FloatingOrbService.ACTION_REFRESH_WAKE_NAME
+        })
+    }
+
+    private fun buildMascotSettings(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        val preview = PixelMascotView(this@MainActivity).apply {
+            spriteSizeDp = prefs.mascotSizeDp
+            layoutParams = LinearLayout.LayoutParams(dp(80), dp(80))
+        }
+        addView(preview)
+        val sizeLabel = label("Mascot size · ${prefs.mascotSizeDp} dp", 14, "#385848")
+        addView(sizeLabel)
+        addView(android.widget.SeekBar(this@MainActivity).apply {
+            max = 32
+            progress = prefs.mascotSizeDp - 40
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    prefs.mascotSizeDp = progress + 40
+                    preview.spriteSizeDp = prefs.mascotSizeDp
+                    sizeLabel.text = "Mascot size · ${prefs.mascotSizeDp} dp"
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar?) { refreshMascot() }
+            })
+        })
+        addView(label("Drag the mascot to set its height. Choose its resting edge below.", 13, "#5C7567"))
+        val choices = android.widget.RadioGroup(this@MainActivity)
+        listOf("auto" to "Nearest edge", "left" to "Left edge", "right" to "Right edge").forEach { (value, title) ->
+            choices.addView(android.widget.RadioButton(this@MainActivity).apply {
+                text = title
+                isChecked = prefs.mascotDockEdge == value
+                setOnClickListener { prefs.mascotDockEdge = value; refreshMascot() }
+            })
+        }
+        addView(choices)
+        addView(Button(this@MainActivity).apply {
+            text = "Reset size and position"
+            isAllCaps = false
+            setOnClickListener {
+                prefs.mascotSizeDp = 48
+                prefs.mascotDockEdge = "left"
+                prefs.orbPositionX = 0
+                prefs.orbPositionY = 96
+                refreshMascot()
+                recreate()
+            }
+        })
+    }
+
+    private fun buildBenchmarks(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        addView(label("Use BolKar normally, then refresh. Timings stay on this device and contain no transcripts or contacts. Speech includes the time spent speaking; response_ready starts after recognition finishes. Up to 100 samples per stage.", 13, "#385848"))
+        addView(label("Targets: local parsing <500ms; cloud request <1500ms. These are targets, not measured guarantees. Cloud timing covers the full response.", 12, "#5C7567"))
+        val report = label(prefs.benchmarkReport(), 12, "#385848")
+        addView(report)
+        addView(Button(this@MainActivity).apply {
+            text = "Refresh measurements"
+            isAllCaps = false
+            setOnClickListener { report.text = prefs.benchmarkReport() }
+        })
+        addView(Button(this@MainActivity).apply {
+            text = "Share timing report"
+            isAllCaps = false
+            setOnClickListener {
+                val reportText = "BolKar latency report\nAndroid ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n${prefs.benchmarkReport()}"
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, reportText)
+                }, "Share timing report"))
+            }
+        })
+        addView(Button(this@MainActivity).apply {
+            text = "Clear measurements"
+            isAllCaps = false
+            setOnClickListener { prefs.clearBenchmarks(); report.text = prefs.benchmarkReport() }
+        })
+    }
 
     private fun label(value: String, size: Int, color: String) = TextView(this).apply {
         text = value
