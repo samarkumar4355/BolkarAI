@@ -1077,6 +1077,10 @@ class FloatingOrbService : Service(),
         return type !in setOf(
             ActionType.FILL_TEXT,
             ActionType.CLICK_NODE,
+            ActionType.SELECT_OPTION,
+            ActionType.TOGGLE_CHECKBOX,
+            ActionType.PICK_DATE,
+            ActionType.UPLOAD_FILE,
             ActionType.SCROLL_DOWN,
             ActionType.SCROLL_UP
         )

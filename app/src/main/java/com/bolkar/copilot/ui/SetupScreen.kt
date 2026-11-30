@@ -18,9 +18,9 @@ object SetupScreen {
         val descriptions = listOf(
             "Your little companion for everyday things. Speak naturally, take things one step at a time, and stay in control.",
             "Microphone access lets PIP hear your questions and ‘Hey PIP’. While wake-up is on, Android shows a microphone indicator. You can pause listening anytime.",
-            "Allow display over other apps so PIP can appear when you ask for help. It stays hidden while idle by default.",
+            "Allow PIP to appear over other apps when you need help. The small mascot stays tucked at the edge while it listens.",
             "Screen assistance uses Android Accessibility to read labels and fill fields in other apps. Enable it only if you want this feature. PIP pauses on detected sensitive screens.",
-            "Try ‘Hey PIP, what time is it?’ Basic phone commands work without an AI key. More advanced AI can be connected later in Settings."
+            "Try ‘Hey PIP, what time is it?’ PIP can handle helpful phone tasks on-device. More advanced BolKar assistance will appear automatically when it’s ready."
         )
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

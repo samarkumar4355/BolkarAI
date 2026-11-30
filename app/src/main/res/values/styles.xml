@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.Pip" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#7356A8</item>
+        <item name="android:colorControlActivated">#7356A8</item>
+        <item name="android:colorButtonNormal">#EEE5F8</item>
+        <item name="android:windowBackground">#FAF8FD</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">#FAF8FD</item>
+        <item name="android:navigationBarColor">#FAF8FD</item>
+    </style>
+</resources>

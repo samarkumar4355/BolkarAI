@@ -65,6 +65,7 @@ class VoiceDialogueManager(
     private var isContinuousWakeWordActive = false
     private var isInCallMode = false
     private var consecutiveAudioErrors = 0
+    private var standbyRecoveryFailures = 0
     private var activeSilentRetries = 0
     private var ignoreNextClientError = false
     private var lastMicLockedNotified = false
@@ -124,7 +125,8 @@ class VoiceDialogueManager(
                         .maxByOrNull { it.quality }
                     if (clearer != null) engine.voice = clearer
                 }
-                tts?.setSpeechRate(1.0f)
+                tts?.setSpeechRate(prefs.speechRate)
+                tts?.setPitch(1.02f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
                         if (ttsRequested > 0) timings.recordLatency("tts", android.os.SystemClock.elapsedRealtime() - ttsRequested)
@@ -284,13 +286,13 @@ class VoiceDialogueManager(
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
 
                 if (mode == ListeningMode.HOTWORD_STANDBY) {
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 750L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
                 } else {
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2000L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
                 }
             }
 
@@ -346,6 +348,13 @@ class VoiceDialogueManager(
 
             val params = Bundle()
             val utteranceId = "bolkar_tts_${System.currentTimeMillis()}"
+            val requestedLocale = Locale.forLanguageTag(prefs.voiceLanguageCode)
+            val localeResult = tts?.setLanguage(requestedLocale)
+            if (localeResult == TextToSpeech.LANG_MISSING_DATA || localeResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.setLanguage(Locale.ENGLISH)
+            }
+            tts?.setSpeechRate(prefs.speechRate)
+            tts?.setPitch(1.02f)
             val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
             if (result == TextToSpeech.ERROR) {
                 pendingFollowUpAfterTts = false
@@ -442,6 +451,7 @@ class VoiceDialogueManager(
                 timings.recordLatency("mic_startup", android.os.SystemClock.elapsedRealtime() - recognitionStarted)
                 lastRecognizerActivityMs = System.currentTimeMillis()
                 consecutiveAudioErrors = 0
+                standbyRecoveryFailures = 0
                 ignoreNextClientError = false
                 if (lastMicLockedNotified) {
                     lastMicLockedNotified = false
@@ -499,7 +509,10 @@ class VoiceDialogueManager(
                         error == SpeechRecognizer.ERROR_NO_MATCH ||
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 180L
                         isAudioOrClientError && isInCallMode -> 1800L
-                        isAudioOrClientError -> 600L
+                        isAudioOrClientError -> {
+                            val backoff = longArrayOf(700L, 1200L, 2200L, 4000L, 7000L)
+                            backoff[(standbyRecoveryFailures++).coerceAtMost(backoff.lastIndex)]
+                        }
                         else -> 400L
                     }
 
@@ -534,6 +547,7 @@ class VoiceDialogueManager(
             override fun onResults(results: Bundle?) {
                 timings.recordLatency("speech", android.os.SystemClock.elapsedRealtime() - recognitionStarted)
                 lastRecognizerActivityMs = System.currentTimeMillis()
+                standbyRecoveryFailures = 0
                 isListening = false
                 val mode = currentMode
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)

@@ -4,8 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,35 +11,24 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.bolkar.copilot.R
-import com.bolkar.copilot.ai.AiReasoningEngine
 import com.bolkar.copilot.data.AppPreferences
-import com.bolkar.copilot.data.LlmProvider
 import com.bolkar.copilot.service.BolKarAccessibilityService
 import com.bolkar.copilot.service.FloatingOrbService
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 class MainActivity : Activity() {
 
-    private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var prefs: AppPreferences
-    private lateinit var aiEngine: AiReasoningEngine
 
     private lateinit var btnToggleOrb: Button
     private lateinit var permissionsContainer: LinearLayout
@@ -49,13 +36,6 @@ class MainActivity : Activity() {
     private lateinit var etWakeName: EditText
     private lateinit var btnLanguage: Button
 
-    private val providerButtons = mutableMapOf<LlmProvider, TextView>()
-    private lateinit var etApiKey: EditText
-    private lateinit var etModelId: EditText
-    private lateinit var tvBaseUrlLabel: TextView
-    private lateinit var etBaseUrl: EditText
-    private lateinit var tvApiTestResult: TextView
-    private var isApiKeyVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +44,6 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
             android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         prefs = AppPreferences(this)
-        aiEngine = AiReasoningEngine(prefs)
 
         if (prefs.onboardingComplete) showDashboard() else showSetup()
     }
@@ -90,13 +69,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        uiScope.cancel()
         super.onDestroy()
     }
 
     private fun showDashboard() {
         setContentView(buildMinimalDashboard())
-        loadSelectedProviderIntoForm(prefs.selectedProvider)
         refreshStates()
     }
 
@@ -192,6 +169,8 @@ class MainActivity : Activity() {
         listOf("Home", "Activity", "Settings").forEachIndexed { index, title ->
             val button = Button(this).apply {
                 text = title; isAllCaps = false; textSize = 13f
+                elevation = 0f
+                stateListAnimator = null
                 setOnClickListener { select(index) }
             }
             buttons.add(button)
@@ -230,7 +209,7 @@ class MainActivity : Activity() {
         }
         root.addView(hero, sectionParams())
         hero.addView(PixelMascotView(this).apply { spriteSizeDp = 112 }, LinearLayout.LayoutParams(dp(136), dp(136)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        hero.addView(label("A little help. A lighter day.", 25, "#2B2340").apply { gravity = Gravity.CENTER })
+        hero.addView(label("Your day, a little easier.", 25, "#2B2340").apply { gravity = Gravity.CENTER })
         tvSubtitle = label("", 14, "#6D5F80").apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(16)) }
         hero.addView(tvSubtitle)
         hero.addView(Button(this).apply {
@@ -271,15 +250,14 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(14))
         }
         root.addView(practice, sectionParams())
-        practice.addView(label("Start with something simple", 19, "#2B2340"))
+        practice.addView(label("Try saying", 19, "#2B2340"))
         practice.addView(label("“Hey PIP, what time is it?”\n“Hey PIP, open Maps.”\n“Hey PIP, help me with this form.”", 15, "#6D657B").apply { setLineSpacing(dp(8).toFloat(), 1f) })
         practice.addView(Button(this).apply {
             text = "Open practice form"
             isAllCaps = false
             setTextColor(Color.WHITE)
-            background = roundedBg("#21624F", 12)
+            background = roundedBg("#7356A8", 12)
             setOnClickListener {
-                saveCurrentFormToProvider(prefs.selectedProvider)
                 if (Settings.canDrawOverlays(this@MainActivity) &&
                     checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                 ) startFloatingOrb(autoStartVoice = true)
@@ -291,11 +269,11 @@ class MainActivity : Activity() {
         val settings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(buildWakeNameCard())
-            addView(buildApiCard())
+            addView(label("PIP works with on-device commands today. BolKar AI will be provided automatically when cloud assistance is available.", 14, "#6D657B"))
         }
-        addFold(root, "Advanced · voice and AI", settings)
-        addFold(root, "Pixel companion", buildMascotSettings())
-        addFold(root, "Response benchmarks", buildBenchmarks())
+        addFold(root, "Voice and language", settings)
+        addFold(root, "Your PIP companion", buildMascotSettings())
+        addFold(root, "Diagnostics · advanced", buildBenchmarks())
         addFold(root, "Privacy", buildPrivacyContent())
         scroll.addView(root)
         return scroll
@@ -313,7 +291,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
         addView(CheckBox(this@MainActivity).apply {
-            text = "Keep the screen clear when idle"
+            text = "Hide the mascot while idle"
             isChecked = prefs.hideMascotWhenIdle
             setOnCheckedChangeListener { _, checked -> prefs.hideMascotWhenIdle = checked; refreshMascot() }
         })
@@ -348,6 +326,21 @@ class MainActivity : Activity() {
             })
         }
         addView(choices)
+        val paceLabel = label("Speech pace · ${"%.2f".format(prefs.speechRate)}×", 14, "#385848")
+        addView(paceLabel)
+        addView(android.widget.SeekBar(this@MainActivity).apply {
+            max = 34
+            progress = ((prefs.speechRate - 0.78f) * 100f).toInt().coerceIn(0, max)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    prefs.speechRate = 0.78f + progress / 100f
+                    paceLabel.text = "Speech pace · ${"%.2f".format(prefs.speechRate)}×"
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
+            })
+        })
+        addView(label("Slower speech is easier to follow. PIP uses your phone’s installed voice.", 13, "#5C7567"))
         addView(Button(this@MainActivity).apply {
             text = "Reset size and position"
             isAllCaps = false
@@ -366,7 +359,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(12), dp(16), dp(12))
         addView(label("Use BolKar normally, then refresh. Timings stay on this device and contain no transcripts or contacts. Speech includes the time spent speaking; response_ready starts after recognition finishes. Up to 100 samples per stage.", 13, "#385848"))
-        addView(label("Targets: local parsing <500ms; cloud request <1500ms. These are targets, not measured guarantees. Cloud timing covers the full response.", 12, "#5C7567"))
+        addView(label("Targets: local parsing <500ms; connected assistant response <1500ms. These are targets, not measured guarantees.", 12, "#5C7567"))
         val report = label(prefs.benchmarkReport(), 12, "#385848")
         addView(report)
         addView(Button(this@MainActivity).apply {
@@ -399,13 +392,24 @@ class MainActivity : Activity() {
         if (size >= 20) typeface = Typeface.DEFAULT_BOLD
     }
 
+    private fun makeEditText(hintStr: String): EditText = EditText(this).apply {
+        hint = hintStr
+        setHintTextColor(Color.parseColor("#91879F"))
+        setTextColor(Color.parseColor("#302640"))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        background = roundedBg("#F8F6FA", 10, "#E7E0EF", 1)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setSingleLine(true)
+        layoutParams = LinearLayout.LayoutParams(-1, dp(44))
+    }
+
     private fun addFold(root: LinearLayout, title: String, content: LinearLayout) {
         val toggle = Button(this).apply {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(16), 0, dp(16), 0)
-            background = roundedBg("#E6EEE6", 12)
-            setTextColor(Color.rgb(25, 63, 49))
+            background = roundedBg("#EFE9F7", 12)
+            setTextColor(Color.parseColor("#674A9B"))
         }
         fun expand(open: Boolean) {
             toggle.text = if (open) "$title   −" else "$title   +"
@@ -472,7 +476,7 @@ class MainActivity : Activity() {
             isAllCaps = false
             setOnClickListener {
                 prefs.clearAllLocalData()
-                Toast.makeText(this@MainActivity, "Local profile, keys, sessions, and activity deleted", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "Your local profile and activity were deleted", Toast.LENGTH_LONG).show()
                 refreshStates()
             }
         })
@@ -495,7 +499,7 @@ class MainActivity : Activity() {
     private fun buildWakeNameCard(): View {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#111827", 16, "#1F2937", 1)
+            background = roundedBg("#FFFFFF", 16, "#E7E0EF", 1)
             setPadding(dp(16), dp(14), dp(16), dp(14))
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -507,7 +511,7 @@ class MainActivity : Activity() {
 
         val header = TextView(this).apply {
             text = "What should I listen for?"
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#302640"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(8))
@@ -550,10 +554,10 @@ class MainActivity : Activity() {
             val chip = TextView(this).apply {
                 text = "Hey $preset"
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextColor(Color.parseColor("#674A9B"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 typeface = Typeface.DEFAULT_BOLD
-                background = roundedBg("#1E293B", 10, "#334155", 1)
+                background = roundedBg("#F2EDF8", 10, "#E7E0EF", 1)
                 setPadding(dp(8), dp(7), dp(8), dp(7))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     if (idx < presets.lastIndex) rightMargin = dp(8)
@@ -589,230 +593,6 @@ class MainActivity : Activity() {
         }
         refreshStates()
         Toast.makeText(this, "Wake word set: Say \"Hey $clean\"", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun buildApiCard(): View {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#111827", 16, "#1F2937", 1)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = dp(16)
-            layoutParams = lp
-        }
-
-        val cardTitle = TextView(this).apply {
-            text = "AI connection"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(10))
-        }
-
-        // Provider Selector Row
-        val tabRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-
-        val shortLabels = mapOf(
-            LlmProvider.GEMINI to "Gemini",
-            LlmProvider.GROQ to "Groq",
-            LlmProvider.OPENAI to "OpenAI",
-            LlmProvider.CUSTOM to "Custom"
-        )
-
-        for (provider in LlmProvider.values()) {
-            val tab = TextView(this).apply {
-                text = shortLabels[provider] ?: provider.name
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(6), dp(9), dp(6), dp(9))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (provider != LlmProvider.CUSTOM) rightMargin = dp(6)
-                }
-                setOnClickListener {
-                    saveCurrentFormToProvider(prefs.selectedProvider)
-                    prefs.selectedProvider = provider
-                    loadSelectedProviderIntoForm(provider)
-                }
-            }
-            providerButtons[provider] = tab
-            tabRow.addView(tab)
-        }
-
-        // API Key Row
-        val apiKeyLabel = makeFieldLabel("API Key")
-        val apiKeyRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        etApiKey = makeEditText("Paste API key...").apply {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
-                rightMargin = dp(8)
-            }
-        }
-
-        val btnShowHide = Button(this).apply {
-            text = "Show"
-            setTextColor(Color.parseColor("#E2E8F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            background = roundedBg("#1E293B", 10, "#334155", 1)
-            layoutParams = LinearLayout.LayoutParams(dp(66), dp(44))
-            setOnClickListener {
-                isApiKeyVisible = !isApiKeyVisible
-                etApiKey.inputType = if (isApiKeyVisible) {
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                } else {
-                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                }
-                etApiKey.setSelection(etApiKey.text.length)
-                text = if (isApiKeyVisible) "Hide" else "Show"
-            }
-        }
-        apiKeyRow.addView(etApiKey)
-        apiKeyRow.addView(btnShowHide)
-
-        // Model ID
-        val modelLabel = makeFieldLabel("Model")
-        etModelId = makeEditText("gemini-3.5-flash-lite")
-
-        // Base URL (shown cleanly for Custom provider)
-        tvBaseUrlLabel = makeFieldLabel("Base URL")
-        etBaseUrl = makeEditText("https://...")
-
-        // Save + Test Row
-        val btnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(14), 0, 0)
-        }
-
-        val btnSave = Button(this).apply {
-            text = "Save"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBg("#2563EB", 10)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
-                rightMargin = dp(8)
-            }
-            setOnClickListener {
-                saveCurrentFormToProvider(prefs.selectedProvider)
-                tvApiTestResult.visibility = View.VISIBLE
-                tvApiTestResult.setTextColor(Color.parseColor("#38BDF8"))
-                tvApiTestResult.text = "Saved ${prefs.selectedProvider.displayName} (${prefs.getModelId()})"
-            }
-        }
-
-        val btnTest = Button(this).apply {
-            text = "Test"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            typeface = Typeface.DEFAULT_BOLD
-            background = roundedBg("#059669", 10)
-            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
-            setOnClickListener {
-                saveCurrentFormToProvider(prefs.selectedProvider)
-                tvApiTestResult.visibility = View.VISIBLE
-                tvApiTestResult.setTextColor(Color.parseColor("#FBBF24"))
-                tvApiTestResult.text = "Testing..."
-                uiScope.launch {
-                    val res = aiEngine.testConnection()
-                    tvApiTestResult.setTextColor(
-                        if (res.success) Color.parseColor("#34D399") else Color.parseColor("#F87171")
-                    )
-                    tvApiTestResult.text = res.message
-                }
-            }
-        }
-
-        btnRow.addView(btnSave)
-        btnRow.addView(btnTest)
-
-        tvApiTestResult = TextView(this).apply {
-            text = ""
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = roundedBg("#1E293B", 8)
-            visibility = View.GONE
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            lp.topMargin = dp(10)
-            layoutParams = lp
-        }
-
-        card.addView(cardTitle)
-        card.addView(tabRow)
-        card.addView(apiKeyLabel)
-        card.addView(apiKeyRow)
-        card.addView(modelLabel)
-        card.addView(etModelId)
-        card.addView(tvBaseUrlLabel)
-        card.addView(etBaseUrl)
-        card.addView(btnRow)
-        card.addView(tvApiTestResult)
-
-        return card
-    }
-
-    private fun makeFieldLabel(textStr: String): TextView {
-        return TextView(this).apply {
-            text = textStr
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(12), 0, dp(4))
-        }
-    }
-
-    private fun makeEditText(hintStr: String): EditText {
-        return EditText(this).apply {
-            hint = hintStr
-            setHintTextColor(Color.parseColor("#64748B"))
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = roundedBg("#1E293B", 10, "#334155", 1)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setSingleLine(true)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(44)
-            )
-        }
-    }
-
-    private fun loadSelectedProviderIntoForm(provider: LlmProvider) {
-        for ((p, tabView) in providerButtons) {
-            if (p == provider) {
-                tabView.setTextColor(Color.WHITE)
-                tabView.background = roundedBg("#4F46E5", 10)
-            } else {
-                tabView.setTextColor(Color.parseColor("#94A3B8"))
-                tabView.background = roundedBg("#1E293B", 10)
-            }
-        }
-
-        etApiKey.hint = "Key (${provider.keyHint})"
-        etApiKey.setText(prefs.getApiKey(provider))
-        etModelId.setText(prefs.getModelId(provider))
-        etBaseUrl.setText(prefs.getBaseUrl(provider))
-
-        val showUrl = provider == LlmProvider.CUSTOM
-        tvBaseUrlLabel.visibility = if (showUrl) View.VISIBLE else View.GONE
-        etBaseUrl.visibility = if (showUrl) View.VISIBLE else View.GONE
-    }
-
-    private fun saveCurrentFormToProvider(provider: LlmProvider) {
-        prefs.setApiKey(provider, etApiKey.text.toString())
-        prefs.setModelId(provider, etModelId.text.toString())
-        prefs.setBaseUrl(provider, etBaseUrl.text.toString())
     }
 
     private fun refreshStates() {
@@ -862,11 +642,11 @@ class MainActivity : Activity() {
         }
 
         if (FloatingOrbService.isRunning) {
-            tvSubtitle.text = "${connectionLabel()} · Say “Hey PIP” to begin."
+            tvSubtitle.text = "Ready when you are · Say “Hey PIP”."
             btnToggleOrb.text = "Pause hands-free listening"
             btnToggleOrb.background = roundedBg("#E5DAF4", 12)
         } else {
-            tvSubtitle.text = "Ready when you are. Basic commands work without an AI key."
+            tvSubtitle.text = "Tap below or say “Hey PIP” to start."
             btnToggleOrb.text = "Enable hands-free listening"
             btnToggleOrb.background = roundedBg("#E5DAF4", 12)
         }
@@ -876,18 +656,6 @@ class MainActivity : Activity() {
     private fun updateLanguageButton() {
         if (!::btnLanguage.isInitialized) return
         btnLanguage.text = if (prefs.voiceLanguageCode.startsWith("hi")) "भाषा · हिन्दी" else "Language · English"
-    }
-
-    private fun connectionLabel(): String {
-        val manager = getSystemService(ConnectivityManager::class.java)
-        val network = manager.activeNetwork
-        val online = network != null && manager.getNetworkCapabilities(network)
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        return when {
-            !online -> "Offline help"
-            prefs.getApiKey().isBlank() -> "On-device help"
-            else -> "AI connected"
-        }
     }
 
     private fun makeGrantButton(label: String, onClick: () -> Unit): Button {
@@ -908,7 +676,6 @@ class MainActivity : Activity() {
     }
 
     private fun toggleFloatingOrbService() {
-        saveCurrentFormToProvider(prefs.selectedProvider)
         if (FloatingOrbService.isRunning) {
             prefs.alwaysOnWakeWord = false
             stopService(Intent(this, FloatingOrbService::class.java))

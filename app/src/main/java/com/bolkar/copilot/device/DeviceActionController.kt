@@ -367,6 +367,24 @@ class DeviceActionController(private val context: Context) {
         val compactSearch = searchTerm.replace(Regex("[^a-z0-9]"), "")
 
         val pm = context.packageManager
+        // Resolve frequent apps directly instead of loading every launcher label on each turn.
+        val knownPackage = mapOf(
+            "youtube" to "com.google.android.youtube",
+            "maps" to "com.google.android.apps.maps",
+            "whatsapp" to "com.whatsapp",
+            "chrome" to "com.android.chrome",
+            "gmail" to "com.google.android.gm",
+            "google play store" to "com.android.vending",
+            "chatgpt" to "com.openai.chatgpt",
+            "instagram" to "com.instagram.android"
+        )[searchTerm]
+        if (knownPackage != null) {
+            val directIntent = pm.getLaunchIntentForPackage(knownPackage)
+            if (directIntent != null) {
+                context.startActivity(directIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return searchTerm.replaceFirstChar { it.titlecase(Locale.ROOT) }
+            }
+        }
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = pm.queryIntentActivities(mainIntent, 0)
 

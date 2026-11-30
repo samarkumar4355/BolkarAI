@@ -275,13 +275,18 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
 
         val greeting = lower.trimEnd('.', '!', '?')
         val socialReply = when (greeting) {
-            "hi", "hello", "hey there" -> "Hi! What would you like to do?"
-            "help", "what can you do" -> localized("I can help fill a form, open an app, or set a timer. What would you like to try?", "मैं फ़ॉर्म भरने, ऐप खोलने या टाइमर लगाने में मदद कर सकता हूँ। आप क्या करना चाहेंगे?")
-            "thanks", "thank you" -> "You're welcome."
+            "hi", "hello", "hey there", "good morning", "good afternoon", "good evening" ->
+                localized("Hi! It’s good to hear from you. What can I help with?", "नमस्ते! बताइए, आज मैं आपकी क्या मदद करूँ?")
+            "how are you", "how are you doing", "how are you pip" ->
+                localized("I’m doing well, thanks for asking. I’m here whenever you need a hand.", "मैं बढ़िया हूँ, पूछने के लिए शुक्रिया। बताइए, मैं क्या करूँ?")
+            "who are you", "what is your name", "what's your name" ->
+                localized("I’m PIP, your BolKar companion. You can ask me to help with a form, find an app, or take care of a simple phone task.", "मैं PIP हूँ, आपका BolKar साथी। फ़ॉर्म भरने, ऐप खोलने या फ़ोन के आसान कामों में मदद माँग सकते हैं।")
+            "help", "what can you do" -> localized("I can help with forms, open apps, set timers, and guide you through phone tasks. What would you like to try?", "मैं फ़ॉर्म भरने, ऐप खोलने, टाइमर लगाने और फ़ोन के कामों में मदद कर सकता हूँ। आप क्या करना चाहेंगे?")
+            "thanks", "thank you", "thank you pip" -> localized("You’re welcome. Let me know if you need anything else.", "खुशी हुई मदद करके। कुछ और चाहिए तो बताइए।")
             else -> null
         }
         if (socialReply != null) return AgentDecision("CONVERSATION", emptyList(), socialReply,
-            expectFollowUp = greeting !in setOf("thanks", "thank you"))
+            expectFollowUp = greeting !in setOf("thanks", "thank you", "thank you pip"))
 
         // 0. CALL CONTROL COMMANDS (Cut / End / Hang up / Answer / Speaker / Mute)
         val endCallTriggers = listOf(
@@ -998,7 +1003,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                 return AgentDecision(
                     intentType = "UPI_DISAMBIGUATION",
                     actions = emptyList(),
-                    spokenResponse = "I see $names. Which one?",
+                spokenResponse = localized("I found $names. Which person did you mean?", "मुझे $names मिले। आप किस व्यक्ति की बात कर रहे हैं?"),
                     expectFollowUp = true,
                     providerUsed = "On-Device English"
                 )
@@ -1036,7 +1041,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
                 return AgentDecision(
                     intentType = "UPI_FLOW",
                     actions = actions,
-                    spokenResponse = "That's $amount rupees to $recipient. Shall I continue to the PIN screen?",
+                    spokenResponse = localized("That’s ₹$amount to $recipient. Would you like me to continue to the PIN screen?", "$recipient को ₹$amount भेजने हैं। क्या मैं PIN स्क्रीन तक आगे बढ़ूँ?"),
                     expectFollowUp = true,
                     requiresSafetyConfirmation = true,
                     pendingConfirmationAction = AgentAction(ActionType.CLICK_NODE, payButton.index, targetLabel = payButton.bestLabel(), isHighStakes = true),
@@ -1190,7 +1195,7 @@ class AiReasoningEngine(private val prefs: AppPreferences) {
             spokenResponse = if (editableNodes.isNotEmpty()) {
                 "Please tell me your ${formatList(editableNodes.take(4).map { it.bestLabel() })}."
             } else {
-                "Could you say that another way? You can ask me to open an app or set a timer."
+                localized("I didn’t quite catch that. Try ‘open Maps’, ‘set a 10-minute timer’, or ‘help me with this form’. What would you like to do?", "मैं ठीक से समझ नहीं पाया। ‘Maps खोलो’, ‘10 मिनट का टाइमर लगाओ’ या ‘फ़ॉर्म भरने में मदद करो’ कहकर देखें। आप क्या करना चाहेंगे?")
             },
             expectFollowUp = true,
             providerUsed = "On-Device English"

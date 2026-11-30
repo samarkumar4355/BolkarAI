@@ -42,6 +42,26 @@ class AppPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("bolkar_copilot_prefs", Context.MODE_PRIVATE)
 
+    init {
+        // AI credentials are now provisioned by the BolKar backend. Remove legacy
+        // client-side keys and endpoints from upgraded installs so private screen
+        // content cannot be sent directly to a provider by an old configuration.
+        if (!prefs.getBoolean("client_ai_config_removed_v1", false)) {
+            listOf("GEMINI", "GROQ", "OPENAI", "CUSTOM").forEach { provider ->
+                secure.remove("api_key_$provider")
+            }
+            prefs.edit().apply {
+                listOf("GEMINI", "GROQ", "OPENAI", "CUSTOM").forEach { provider ->
+                    remove("api_key_$provider")
+                    remove("model_id_$provider")
+                    remove("base_url_$provider")
+                }
+                remove("selected_provider")
+                putBoolean("client_ai_config_removed_v1", true)
+            }.apply()
+        }
+    }
+
     var selectedProvider: LlmProvider
         get() {
             val raw = prefs.getString("selected_provider", LlmProvider.GEMINI.name)
@@ -134,8 +154,12 @@ class AppPreferences(context: Context) {
         get() = prefs.getString("assistant_name", "PIP")?.trim()?.ifBlank { "PIP" } ?: "PIP"
         set(value) = prefs.edit().putString("assistant_name", value.trim().ifBlank { "PIP" }).apply()
 
+    var speechRate: Float
+        get() = prefs.getFloat("speech_rate", 0.94f).coerceIn(0.78f, 1.12f)
+        set(value) = prefs.edit().putFloat("speech_rate", value.coerceIn(0.78f, 1.12f)).apply()
+
     var hideMascotWhenIdle: Boolean
-        get() = prefs.getBoolean("hide_mascot_when_idle", true)
+        get() = prefs.getBoolean("hide_mascot_when_idle", false)
         set(value) = prefs.edit().putBoolean("hide_mascot_when_idle", value).apply()
 
     var alwaysOnWakeWord: Boolean
