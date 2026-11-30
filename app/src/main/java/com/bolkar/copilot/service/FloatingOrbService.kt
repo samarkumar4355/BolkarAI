@@ -45,6 +45,7 @@ import com.bolkar.copilot.model.ConversationSession
 import com.bolkar.copilot.model.ConfirmationGate
 import com.bolkar.copilot.ui.MainActivity
 import com.bolkar.copilot.ui.PixelMascotView
+import com.bolkar.copilot.voice.LocalWakeWordDetector
 import com.bolkar.copilot.voice.VoiceDialogueManager
 import com.bolkar.copilot.voice.WakeWordHelper
 import kotlinx.coroutines.CoroutineScope
@@ -87,6 +88,7 @@ class FloatingOrbService : Service(),
     private lateinit var prefs: AppPreferences
     private lateinit var aiEngine: AiReasoningEngine
     private lateinit var voiceManager: VoiceDialogueManager
+    private lateinit var wakeWordDetector: LocalWakeWordDetector
     private lateinit var deviceController: DeviceActionController
     private lateinit var telephonyManager: TelephonyManager
     private lateinit var sessionStore: ConversationSessionStore
@@ -164,6 +166,16 @@ class FloatingOrbService : Service(),
         prefs = AppPreferences(this)
         aiEngine = AiReasoningEngine(prefs)
         voiceManager = VoiceDialogueManager(this, this)
+        wakeWordDetector = LocalWakeWordDetector(
+            context = this,
+            onWakeWord = { mainHandler.post {
+                if (prefs.alwaysOnWakeWord && !isPinSafePaused && !isInActiveCommandMode) {
+                    voiceManager.playActivationFeedback(playTone = true)
+                    triggerActiveListeningSession()
+                }
+            } },
+            onStatus = { status -> mainHandler.post { updateWakeNotification(status) } },
+        )
         deviceController = DeviceActionController(this)
         sessionStore = ConversationSessionStore(this)
         session = sessionStore.load() ?: ConversationSession()
@@ -181,6 +193,7 @@ class FloatingOrbService : Service(),
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_ASSISTANT) {
             prefs.alwaysOnWakeWord = false
+            if (::wakeWordDetector.isInitialized) wakeWordDetector.stop()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -189,22 +202,23 @@ class FloatingOrbService : Service(),
         }
         when (intent?.action) {
             ACTION_REFRESH_WAKE_NAME -> {
+                stopWakeWordListening()
                 mascotView.layoutParams = LinearLayout.LayoutParams(dp(48).coerceAtLeast(dp(prefs.mascotSizeDp)), dp(48).coerceAtLeast(dp(prefs.mascotSizeDp)))
                 mascotView.spriteSizeDp = prefs.mascotSizeDp
                 layoutParams.y = dp(prefs.orbPositionY)
                 if (!isInActiveCommandMode && !isPinSafePaused) {
                     applyStandbyPillVisual()
+                    mainHandler.postDelayed({ startWakeWordListening() }, 250L)
                 }
             }
             ACTION_START_VOICE_LOOP -> {
-                // Start in continuous wake-word standby AND immediately open one active listen turn
-                voiceManager.startContinuousHotwordStandby()
+                stopWakeWordListening()
                 triggerActiveListeningSession()
             }
             else -> {
-                // Default: Always-on Siri-style wake-word standby (zero taps needed!)
+                // Listen locally for the wake phrase. Start speech recognition only after wake.
                 applyStandbyPillVisual()
-                voiceManager.startContinuousHotwordStandby()
+                startWakeWordListening()
             }
         }
         return START_STICKY
@@ -228,6 +242,7 @@ class FloatingOrbService : Service(),
             BolKarAccessibilityService.screenStateListener = null
         }
         voiceManager.destroy()
+        if (::wakeWordDetector.isInitialized) wakeWordDetector.destroy()
         serviceScope.cancel()
         rootContainer?.let {
             try {
@@ -386,6 +401,16 @@ class FloatingOrbService : Service(),
             nm.createNotificationChannel(channel)
         }
 
+        startForeground(NOTIFICATION_ID, buildWakeNotification("Say ‘Hey PIP’ to start. Tap to open BolKar."))
+    }
+
+    private fun updateWakeNotification(status: String) {
+        if (!isRunning) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIFICATION_ID, buildWakeNotification(status))
+    }
+
+    private fun buildWakeNotification(status: String): Notification {
         val pendingIntent = PendingIntent.getActivity(
             this,
             0,
@@ -400,9 +425,9 @@ class FloatingOrbService : Service(),
             Notification.Builder(this)
         }
 
-        val notification = builder
+        return builder
             .setContentTitle("BolKar voice wake-up is on")
-            .setContentText("Say ‘Hey PIP’ to start. Tap to open BolKar.")
+            .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentIntent(pendingIntent)
             .addAction(Notification.Action.Builder(null, "Stop listening", PendingIntent.getService(
@@ -411,8 +436,17 @@ class FloatingOrbService : Service(),
             )).build())
             .setOngoing(true)
             .build()
+    }
 
-        startForeground(NOTIFICATION_ID, notification)
+    private fun startWakeWordListening() {
+        if (!::wakeWordDetector.isInitialized || !prefs.alwaysOnWakeWord || isPinSafePaused || isInActiveCommandMode) return
+        voiceManager.stopContinuousHotwordStandby()
+        wakeWordDetector.start(prefs.assistantName)
+    }
+
+    private fun stopWakeWordListening() {
+        if (::wakeWordDetector.isInitialized) wakeWordDetector.stop()
+        if (::voiceManager.isInitialized) voiceManager.stopContinuousHotwordStandby()
     }
 
     private fun dp(value: Int): Int {
@@ -745,6 +779,7 @@ class FloatingOrbService : Service(),
 
     private fun triggerActiveListeningSession(initialCommand: String = "") {
         if (isPinSafePaused) return
+        stopWakeWordListening()
         presentAssistant()
         mainHandler.removeCallbacks(collapseToStandbyRunnable)
         isInActiveCommandMode = true
@@ -794,6 +829,7 @@ class FloatingOrbService : Service(),
         minimalStatusBubble.visibility = View.GONE
         applyStandbyPillVisual()
         voiceManager.resumeStandbyAfterCommand(250L)
+        mainHandler.postDelayed({ startWakeWordListening() }, 300L)
     }
 
     private fun updateOrbVisualState(
@@ -1449,6 +1485,7 @@ class FloatingOrbService : Service(),
             tvHeardText.text = errorMessage
             isInActiveCommandMode = false
             voiceManager.resumeStandbyAfterCommand(600L)
+            mainHandler.postDelayed({ startWakeWordListening() }, 650L)
             mainHandler.removeCallbacks(collapseToStandbyRunnable)
             mainHandler.postDelayed(collapseToStandbyRunnable, 1600L)
         }
@@ -1471,6 +1508,7 @@ class FloatingOrbService : Service(),
             isInActiveCommandMode = false
             applyStandbyPillVisual()
             voiceManager.resumeStandbyAfterCommand(300L)
+            mainHandler.postDelayed({ startWakeWordListening() }, 350L)
             mainHandler.removeCallbacks(collapseToStandbyRunnable)
             mainHandler.postDelayed(collapseToStandbyRunnable, 2200L)
         }
@@ -1509,13 +1547,14 @@ class FloatingOrbService : Service(),
                 setWaveformActive(false)
                 rootContainer?.visibility = View.GONE
                 isInActiveCommandMode = false
-                voiceManager.stopContinuousHotwordStandby()
+                stopWakeWordListening()
+                updateWakeNotification("PIP paused on this sensitive screen")
                 if (prefs.hideOnSensitiveScreens) minimalStatusBubble.visibility = View.GONE
                 applyStandbyPillVisual()
                 voiceManager.speak("I’ll pause here so you can enter your PIN privately.", expectFollowUp = false)
             } else {
                 applyStandbyPillVisual()
-                voiceManager.startContinuousHotwordStandby()
+                startWakeWordListening()
             }
         }
     }

@@ -17,8 +17,8 @@ object SetupScreen {
         val titles = listOf("Meet PIP.", "Let’s hear you.", "A little help, anywhere.", "Help with your screen.", "You’re all set.")
         val descriptions = listOf(
             "Your little companion for everyday things. Speak naturally, take things one step at a time, and stay in control.",
-            "Microphone access lets PIP hear your questions and ‘Hey PIP’. While wake-up is on, Android shows a microphone indicator. You can pause listening anytime.",
-            "Allow PIP to appear over other apps when you need help. The small mascot stays tucked at the edge while it listens.",
+            "Microphone access lets PIP listen for ‘Hey PIP’ on this phone. The wake model downloads once when PIP first starts; wake-up stays on-device, with Android’s microphone indicator visible. You can pause listening anytime.",
+            "Allow PIP to appear over other apps after you call it. The mascot stays hidden while idle and appears when you say ‘Hey PIP’ or tap Talk to PIP.",
             "Screen assistance uses Android Accessibility to read labels and fill fields in other apps. Enable it only if you want this feature. PIP pauses on detected sensitive screens.",
             "Try ‘Hey PIP, what time is it?’ PIP can handle helpful phone tasks on-device. More advanced BolKar assistance will appear automatically when it’s ready."
         )

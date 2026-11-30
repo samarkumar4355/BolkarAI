@@ -159,7 +159,7 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putFloat("speech_rate", value.coerceIn(0.78f, 1.12f)).apply()
 
     var hideMascotWhenIdle: Boolean
-        get() = prefs.getBoolean("hide_mascot_when_idle", false)
+        get() = prefs.getBoolean("hide_mascot_when_idle", true)
         set(value) = prefs.edit().putBoolean("hide_mascot_when_idle", value).apply()
 
     var alwaysOnWakeWord: Boolean
